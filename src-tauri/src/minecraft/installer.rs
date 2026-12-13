@@ -634,6 +634,7 @@ pub async fn install_minecraft_version(
             .await?,
         )
     } else {
+        VapourClientDownloadService::cleanup_managed_mods(&game_directory).await;
         None
     };
 

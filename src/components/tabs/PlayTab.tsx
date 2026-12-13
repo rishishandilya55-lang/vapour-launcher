@@ -50,6 +50,11 @@ export function PlayTab() {
 
   const activeProfile = selectedProfile ?? profiles[0] ?? null;
   const profileId = activeProfile?.id ?? "";
+  const isVapourSupported = Boolean(
+    activeProfile &&
+      activeProfile.game_version === "1.21.4" &&
+      activeProfile.loader === "fabric",
+  );
 
   const { handleLaunch, isLaunching, statusMessage, launchState } =
     useProfileLaunch({
@@ -94,6 +99,12 @@ export function PlayTab() {
 
   const handleSyncMods = async () => {
     if (!activeProfile) return;
+    if (!isVapourSupported) {
+      toast(
+        "Vapour Client currently only supports Minecraft 1.21.4 (Fabric). More versions coming soon.",
+      );
+      return;
+    }
     setSyncingMods(true);
     try {
       const syncedFiles = await syncVapourClientMods(activeProfile.id);
@@ -126,7 +137,11 @@ export function PlayTab() {
     liveProfileState?.currentStep ||
     (isRunning
       ? "Minecraft instance is currently active"
-      : "Auto-syncs vapour-1.21.4.jar, fabric-api & owo-lib on launch");
+      : isVapourSupported
+        ? "Auto-syncs vapour-1.21.4.jar, fabric-api & owo-lib on launch"
+        : activeProfile
+          ? `Vapour Client only supports 1.21.4 Fabric (more coming soon) — launching ${activeProfile.game_version} (${activeProfile.loader}) without client JAR`
+          : "Select a profile to launch");
 
   const playerName =
     activeAccount?.minecraft_username || activeAccount?.username || "Steve";
@@ -141,7 +156,7 @@ export function PlayTab() {
           syncing={syncingMods}
           onRefresh={() => void fetchCdnStatus()}
           onSyncNow={() => void handleSyncMods()}
-          canSync={Boolean(activeProfile)}
+          canSync={isVapourSupported}
         />
 
         {/* Profile Selector Pill */}
@@ -236,10 +251,14 @@ export function PlayTab() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#38BDF8]/12 border border-[#38BDF8]/30 text-[11px] font-semibold tracking-wider uppercase text-[#7DD3FC]">
                 <Icon icon="solar:bolt-bold" className="w-3.5 h-3.5" />
-                Release Channel • 1.21.4
+                {isVapourSupported
+                  ? "Release Channel • 1.21.4 Only"
+                  : "1.21.4 Supported Now • More Soon"}
               </span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-[11px] font-medium text-slate-300">
-                Fabric + fabric-api + owo-lib
+                {isVapourSupported
+                  ? "Fabric + fabric-api + owo-lib"
+                  : "More versions coming soon"}
               </span>
             </div>
 
@@ -247,11 +266,17 @@ export function PlayTab() {
               <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-white leading-[1.08]">
                 <span className="vapour-gradient-text">Vapour Client</span>
                 <span className="block text-2xl sm:text-3xl font-semibold text-slate-200 mt-1">
-                  Precision 1.21.4 Fabric
+                  {isVapourSupported
+                    ? "Precision 1.21.4 Fabric"
+                    : activeProfile
+                      ? `${activeProfile.game_version} ${activeProfile.loader}`
+                      : "Precision 1.21.4 Fabric"}
                 </span>
               </h1>
               <p className="mt-3 text-sm text-slate-400 max-w-xl leading-relaxed">
-                Engineered for crisp frame pacing and clean visual clarity. Launching automatically verifies your R2 build via ETag headers and keeps Fabric dependencies synced inside your instance.
+                {isVapourSupported
+                  ? "Engineered for crisp frame pacing and clean visual clarity. Launching automatically verifies your R2 build via ETag headers and keeps 1.21.4 Fabric dependencies synced."
+                  : "Vapour Client currently only supports Minecraft 1.21.4 (Fabric), with more versions coming soon. Non-1.21.4 profiles launch normally without downloading the 1.21.4 client JAR."}
               </p>
             </div>
 
@@ -272,21 +297,28 @@ export function PlayTab() {
                   {isBusy ? (
                     <>
                       <Icon icon="svg-spinners:ring-resize" className="w-5 h-5" />
-                      <span>Preparing Vapour 1.21.4...</span>
+                      <span>
+                        {isVapourSupported
+                          ? "Preparing Vapour 1.21.4..."
+                          : `Preparing ${activeProfile?.name || "Profile"}...`}
+                      </span>
                     </>
                   ) : isRunning ? (
                     <>
                       <Icon icon="solar:stop-circle-bold" className="w-5 h-5 text-rose-300" />
-                      <span>Stop Vapour 1.21.4</span>
+                      <span>
+                        {isVapourSupported
+                          ? "Stop Vapour 1.21.4"
+                          : `Stop ${activeProfile?.name || "Game"}`}
+                      </span>
                     </>
                   ) : (
                     <>
                       <Icon icon="solar:play-bold" className="w-5 h-5" />
                       <span>
-                        Launch{" "}
-                        {activeProfile?.game_version === "1.21.4"
-                          ? "Vapour 1.21.4"
-                          : activeProfile?.name || "Vapour 1.21.4"}
+                        {isVapourSupported
+                          ? "Launch Vapour 1.21.4"
+                          : `Launch ${activeProfile?.name || "Profile"}`}
                       </span>
                     </>
                   )}
@@ -374,6 +406,7 @@ export function PlayTab() {
       {/* Quick-Access Bento Cards */}
       <VapourQuickCards
         activeProfile={activeProfile}
+        isVapourSupported={isVapourSupported}
         onSyncMods={handleSyncMods}
         syncingMods={syncingMods}
       />

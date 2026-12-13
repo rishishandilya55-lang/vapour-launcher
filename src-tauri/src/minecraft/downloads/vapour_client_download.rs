@@ -223,6 +223,33 @@ impl VapourClientDownloadService {
         })
     }
 
+    /// Removes Vapour-managed 1.21.4 client/dependency JARs recorded in `.vapour-managed.json`
+    /// when a non-1.21.4 (or non-Fabric) profile launches in the same instance directory.
+    pub async fn cleanup_managed_mods(instance_dir: &Path) {
+        let mods_dir = instance_dir.join("mods");
+        let marker_path = mods_dir.join(INSTANCE_MANAGED_MARKER);
+        if !marker_path.is_file() {
+            return;
+        }
+        if let Ok(raw) = fs::read_to_string(&marker_path).await {
+            if let Ok(state) = serde_json::from_str::<InstanceManagedState>(&raw) {
+                for filename in state.files {
+                    if let Ok(safe) = safe_file_component(&filename) {
+                        let path = mods_dir.join(safe);
+                        if path.is_file() {
+                            info!(
+                                "[Vapour Mods] Removing 1.21.4 managed mod from non-1.21.4 profile: {:?}",
+                                path
+                            );
+                            let _ = fs::remove_file(&path).await;
+                        }
+                    }
+                }
+            }
+        }
+        let _ = fs::remove_file(&marker_path).await;
+    }
+
     async fn emit_progress(profile_id: Option<Uuid>, message: &str, progress: f64) {
         let Some(target_id) = profile_id else {
             return;

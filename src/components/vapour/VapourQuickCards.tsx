@@ -14,6 +14,7 @@ import { PlayerHead } from "../common/PlayerHead";
 
 interface VapourQuickCardsProps {
   activeProfile: Profile | null;
+  isVapourSupported: boolean;
   onSyncMods: () => Promise<void>;
   syncingMods: boolean;
 }
@@ -23,6 +24,7 @@ const STEP_RAM_MB = 512;
 
 export function VapourQuickCards({
   activeProfile,
+  isVapourSupported,
   onSyncMods,
   syncingMods,
 }: VapourQuickCardsProps) {
@@ -315,7 +317,11 @@ export function VapourQuickCards({
               <span>Mods & Stack</span>
             </div>
             <p className="mt-1 text-[11px] text-slate-400">
-              Managed 1.21.4 core + {extraModCount} profile {extraModCount === 1 ? "mod" : "mods"}
+              {isVapourSupported
+                ? `Managed 1.21.4 core + ${extraModCount} profile ${extraModCount === 1 ? "mod" : "mods"}`
+                : activeProfile
+                  ? `${activeProfile.game_version} (${activeProfile.loader}) • ${extraModCount} ${extraModCount === 1 ? "mod" : "mods"}`
+                  : "Select a profile"}
             </p>
           </div>
 
@@ -330,14 +336,20 @@ export function VapourQuickCards({
         </div>
 
         <div className="flex flex-wrap gap-1.5">
-          {["vapour-1.21.4.jar", "fabric-api", "owo-lib"].map((pkg) => (
-            <span
-              key={pkg}
-              className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-slate-300"
-            >
-              {pkg}
+          {isVapourSupported ? (
+            ["vapour-1.21.4.jar", "fabric-api", "owo-lib"].map((pkg) => (
+              <span
+                key={pkg}
+                className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-slate-300"
+              >
+                {pkg}
+              </span>
+            ))
+          ) : (
+            <span className="px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-400/25 text-[11px] text-amber-200/90">
+              Client JAR: 1.21.4 Fabric only • More coming soon
             </span>
-          ))}
+          )}
         </div>
 
         <div className="grid grid-cols-3 gap-2">
@@ -363,8 +375,13 @@ export function VapourQuickCards({
           <button
             type="button"
             onClick={() => void onSyncMods()}
-            disabled={!activeProfile || syncingMods}
-            className="no-radius flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-[#818CF8]/15 hover:bg-[#818CF8]/25 border border-[#818CF8]/35 text-xs font-medium text-indigo-200 transition-colors disabled:opacity-40"
+            disabled={!activeProfile || !isVapourSupported || syncingMods}
+            title={
+              isVapourSupported
+                ? "Verify & sync 1.21.4 client JAR + dependencies"
+                : "Vapour Client currently only supports 1.21.4 Fabric"
+            }
+            className="no-radius flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-[#818CF8]/15 hover:bg-[#818CF8]/25 border border-[#818CF8]/35 text-xs font-medium text-indigo-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Icon
               icon={syncingMods ? "svg-spinners:ring-resize" : "solar:refresh-circle-bold"}
