@@ -17,7 +17,7 @@ interface AppLayoutProps {
 }
 
 const VAPOUR_NAV_ITEMS: NavItem[] = [
-  { id: "play", label: "Home", icon: "solar:home-2-bold" },
+  { id: "play", label: "Play", icon: "solar:home-2-bold" },
   { id: "profiles", label: "Profiles", icon: "solar:layers-minimalistic-bold" },
   { id: "mods", label: "Mods", icon: "solar:box-bold-duotone" },
   { id: "skins", label: "Skins", icon: "solar:user-circle-bold" },
@@ -32,14 +32,12 @@ export function AppLayout({
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#0B0D12] text-slate-100 select-none">
-      {/* Compact Left-Hand Vertical Icon Rail */}
       <VerticalNavbar
         items={VAPOUR_NAV_ITEMS}
         activeItem={activeTab}
         onItemClick={onNavChange}
       />
 
-      {/* Right Main Shell */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden relative">
         <HeaderBar />
 
@@ -48,13 +46,12 @@ export function AppLayout({
           style={surfaceStyle}
         >
           <LauncherBackdrop activeTab={activeTab} showEffects={shouldShowEffects} />
-          <div className="relative z-10 min-h-full flex flex-col">
+          <div className="relative z-10 h-full flex flex-col">
             {children}
           </div>
         </main>
       </div>
 
-      {/* Global Launcher Modals */}
       <ProfileWizardV2Modal />
       <ProfileSettingsModal />
       <SettingsModal />
@@ -64,7 +61,7 @@ export function AppLayout({
 }
 
 function HeaderBar() {
-  const [appVersion, setAppVersion] = useState<string>("1.0.0");
+  const [appVersion, setAppVersion] = useState<string>("0.6.32");
 
   useEffect(() => {
     let mounted = true;
@@ -73,7 +70,7 @@ function HeaderBar() {
         if (mounted && version) setAppVersion(version);
       })
       .catch(() => {
-        // Ignore version lookup failure in browser preview
+        // Ignore version lookup outside Tauri
       });
     return () => {
       mounted = false;
@@ -82,40 +79,40 @@ function HeaderBar() {
 
   return (
     <header
-      className="h-14 flex-shrink-0 flex items-center justify-between px-5 border-b border-white/[0.06] bg-[#0B0D12]/80 backdrop-blur-xl z-20"
+      className="h-16 flex-shrink-0 flex items-center justify-between px-6 border-b border-white/[0.08] bg-[#0B0D12]/75 backdrop-blur-xl z-20"
       data-tauri-drag-region
     >
-      <div className="flex items-center gap-3.5" data-tauri-drag-region>
+      <div className="flex items-center gap-4" data-tauri-drag-region>
         <NavigationHistory />
 
-        <div className="h-4 w-px bg-white/10" />
-
-        <div className="flex items-center gap-2.5" data-tauri-drag-region>
+        <div className="flex flex-col" data-tauri-drag-region>
+          <div className="flex items-center gap-2.5" data-tauri-drag-region>
+            <h1
+              className="font-smallcaps text-2xl leading-none tracking-wider font-bold vapour-gradient-text"
+              data-tauri-drag-region
+            >
+              Vapour Client
+            </h1>
+            <span
+              className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#38BDF8]/10 border border-[#38BDF8]/25 text-[#7DD3FC]"
+              data-tauri-drag-region
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
+              1.21.4 Fabric
+            </span>
+          </div>
           <span
-            className="text-sm font-bold tracking-[0.2em] uppercase vapour-gradient-text"
+            className="text-[11px] text-slate-400 font-mono leading-tight mt-0.5"
             data-tauri-drag-region
           >
-            Vapour Client
-          </span>
-          <span
-            className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-white/[0.04] border border-white/[0.08] text-slate-300"
-            data-tauri-drag-region
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
-            1.21.4 Fabric
-          </span>
-          <span
-            className="hidden md:inline-block text-[11px] font-mono text-slate-500"
-            data-tauri-drag-region
-          >
-            v{appVersion}
+            Vapour Launcher v{appVersion}
           </span>
         </div>
       </div>
 
       <div className="flex items-center gap-3">
         <UserProfileBar />
-        <WindowControls className="ml-1" />
+        <WindowControls className="ml-2" />
       </div>
     </header>
   );
