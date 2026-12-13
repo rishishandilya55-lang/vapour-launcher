@@ -67,18 +67,22 @@ jobs:
         include:
           - platform: ubuntu-22.04
             target: ""
+            bundles: "appimage"
             output_path: ./src-tauri/target/release/bundle
-            asset_name_base: VapourLauncher-Linux
+            asset_name_base: VapourLauncher-Linux-Portable-x86_64
           - platform: windows-latest
             target: ""
+            bundles: ""
             output_path: ./src-tauri/target/release/bundle
             asset_name_base: VapourLauncher-Windows-setup
           - platform: macos-latest
             target: aarch64-apple-darwin
+            bundles: ""
             output_path: ./src-tauri/target/aarch64-apple-darwin/release/bundle
             asset_name_base: VapourLauncher-MacOS-arm64
           - platform: macos-latest
             target: x86_64-apple-darwin
+            bundles: ""
             output_path: ./src-tauri/target/x86_64-apple-darwin/release/bundle
             asset_name_base: VapourLauncher-MacOS-x86_64
 
@@ -89,11 +93,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Linux dependencies
+      - name: Install Linux AppImage dependencies
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm libasound2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libasound2-dev
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -121,7 +125,7 @@ jobs:
       - name: Build Tauri application
         env:
           RUSTFLAGS: ${{ matrix.platform == 'ubuntu-22.04' && '-C link-arg=-Wl,--no-as-needed -C link-arg=-layatana-appindicator3 -C link-arg=-Wl,--as-needed' || '' }}
-        run: ${{ matrix.target != '' && format('yarn tauri build --verbose --target {0}', matrix.target) || 'yarn tauri build --verbose' }}
+        run: yarn tauri build --verbose ${{ matrix.target != '' && format('--target {0}', matrix.target) || '' }} ${{ matrix.bundles != '' && format('--bundles {0}', matrix.bundles) || '' }}
 
       - name: Strip conflicting Wayland libs from AppImage
         if: matrix.platform == 'ubuntu-22.04'
@@ -142,19 +146,14 @@ jobs:
             rm -rf squashfs-root appimagetool-x86_64.AppImage
           fi
 
-      - name: Collect Linux installers
+      - name: Collect portable Linux AppImage
         if: matrix.platform == 'ubuntu-22.04'
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-assets
           cp "${{ matrix.output_path }}"/appimage/*.AppImage "release-assets/${{ matrix.asset_name_base }}.AppImage"
-          if ls "${{ matrix.output_path }}"/deb/*.deb >/dev/null 2>&1; then
-            cp "${{ matrix.output_path }}"/deb/*.deb "release-assets/${{ matrix.asset_name_base }}.deb"
-          fi
-          if ls "${{ matrix.output_path }}"/rpm/*.rpm >/dev/null 2>&1; then
-            cp "${{ matrix.output_path }}"/rpm/*.rpm "release-assets/${{ matrix.asset_name_base }}.rpm"
-          fi
+          chmod +x "release-assets/${{ matrix.asset_name_base }}.AppImage"
           ls -lh release-assets
 
       - name: Collect Windows installer
