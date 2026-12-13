@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 // Import the actual type with corrected path
 import type { ProcessMetadata, CrashlogDto } from "../types/processState";
 import type { CrashCheckResult } from "../types/crash-analysis";
+import { logInfo } from "../utils/logging-utils";
 
 export interface LaunchOverrides {
   game_version?: string;
