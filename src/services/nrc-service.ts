@@ -1,0 +1,255 @@
+import { invoke } from '@tauri-apps/api/core';
+import type { LauncherNewsPage } from '../types/launcherNews';
+import type { LauncherUpdate, UpdateInfo } from '../types/updater';
+import type { Profile } from '../types/profile';
+import type { AdventCalendarDay } from '../types/advent';
+import type { UserNotification } from '../types/notification';
+import type { LauncherTheme } from '../types/launcherTheme';
+import { useProfileStore } from '../store/profile-store';
+import { getBlockedModsConfig, getPackRolloutConfig, getPackFallbackConfig } from './feature-flags-service';
+import { refreshPermissions } from './permission-service';
+import { logInfo, logError } from '../utils/logging-utils';
+
+export const fetchLauncherNews = (page: number, limit: number): Promise<LauncherNewsPage> => {
+  return invoke('get_launcher_news_command', { page, limit });
+};
+
+/**
+ * Triggers a refresh of the Norisk packs configuration from the backend.
+ *
+ * @returns A promise that resolves when the refresh is complete.
+ * @throws If the backend command fails.
+ */
+export const refreshNoriskPacks = (): Promise<void> => {
+  return invoke('refresh_norisk_packs');
+};
+
+/**
+ * Triggers a refresh of the standard versions configuration from the backend.
+ *
+ * @returns A promise that resolves with the standard profiles.
+ * @throws If the backend command fails.
+ */
+export const refreshStandardVersions = (): Promise<Profile[]> => {
+  return invoke('refresh_standard_versions');
+};
+
+const refetchProfilesKeepingSelection = async (): Promise<void> => {
+  const selectedId = useProfileStore.getState().selectedProfile?.id;
+  await useProfileStore.getState().fetchProfiles();
+  const selected = useProfileStore.getState().profiles.find((profile) => profile.id === selectedId);
+  if (selected) {
+    useProfileStore.getState().setSelectedProfile(selected);
+  }
+};
+
+/**
+ * Refreshes both Norisk packs and standard versions configurations.
+ * Logs success or errors to the console.
+ */
+export const refreshNrcDataOnMount = async (): Promise<void> => {
+  useProfileStore.setState({ loading: true, error: null });
+
+  try {
+    const [, standardVersions] = await Promise.allSettled([
+      useProfileStore.getState().fetchProfiles(),
+      refreshStandardVersions().then((standardProfiles) => {
+        useProfileStore.setState({ standardProfiles });
+      }),
+    ]);
+
+    if (standardVersions.status === "fulfilled") {
+      logInfo("Vapour default profiles synced locally");
+      await refetchProfilesKeepingSelection();
+    } else {
+      logError(`Failed to load default Vapour profiles: ${standardVersions.reason}`);
+    }
+  } catch (error) {
+    logError(`Error during Vapour profile initialization: ${error}`);
+    useProfileStore.setState({
+      error: "Failed to initialize launcher profiles.",
+      loading: false,
+    });
+  }
+};
+
+/**
+ * Initiates the Discord account linking process.
+ *
+ * @returns A promise that resolves when the command is successfully sent.
+ * @throws If the backend command fails.
+ */
+export const discordAuthLink = (): Promise<void> => {
+  return invoke('discord_auth_link');
+};
+
+/**
+ * Checks the Discord account linking status.
+ *
+ * @returns A promise that resolves to a boolean indicating if a Discord account is linked.
+ * @throws If the backend command fails.
+ */
+export const discordAuthStatus = (): Promise<boolean> => {
+  return invoke('discord_auth_status');
+};
+
+/**
+ * Unlinks the currently linked Discord account.
+ *
+ * @returns A promise that resolves when the unlinking process is successful.
+ * @throws If the backend command fails.
+ */
+export const discordAuthUnlink = (): Promise<void> => {
+  return invoke('discord_auth_unlink');
+};
+
+/**
+ * Initiates the GitHub account linking process.
+ *
+ * @returns A promise that resolves when the command is successfully sent.
+ * @throws If the backend command fails.
+ */
+export const githubAuthLink = (): Promise<void> => {
+  return invoke('github_auth_link');
+};
+
+/**
+ * Checks the GitHub account linking status.
+ *
+ * @returns A promise that resolves to a boolean indicating if a GitHub account is linked.
+ * @throws If the backend command fails.
+ */
+export const githubAuthStatus = (): Promise<boolean> => {
+  return invoke('github_auth_status');
+};
+
+/**
+ * Unlinks the currently linked GitHub account.
+ *
+ * @returns A promise that resolves when the unlinking process is successful.
+ * @throws If the backend command fails.
+ */
+export const githubAuthUnlink = (): Promise<void> => {
+  return invoke('github_auth_unlink');
+};
+
+/**
+ * Gets the mobile app token for NoRisk mobile app linking.
+ *
+ * @returns A promise that resolves to the mobile app token string.
+ * @throws If the backend command fails.
+ */
+export const getMobileAppToken = (): Promise<string> => {
+  return invoke('get_mobile_app_token');
+};
+
+/**
+ * Resets the mobile app token for NoRisk mobile app linking.
+ *
+ * @returns A promise that resolves to the new mobile app token string.
+ * @throws If the backend command fails.
+ */
+export const resetMobileAppToken = (): Promise<string> => {
+  return invoke('reset_mobile_app_token');
+};
+
+/**
+ * Checks if an application update is available.
+ * Uses the beta channel setting from the launcher configuration.
+ *
+ * @returns A promise that resolves to UpdateInfo if an update is available, or null if up to date.
+ * @throws If the backend command fails.
+ */
+export const checkUpdateAvailable = (): Promise<UpdateInfo | null> => {
+  return invoke('check_update_available_command');
+};
+
+export const getLauncherUpdate = (): Promise<LauncherUpdate | null> => {
+  return invoke('get_launcher_update_command');
+};
+
+/**
+ * Downloads and installs an available application update.
+ * Uses the beta channel setting from the launcher configuration.
+ * The application will restart automatically after successful installation.
+ *
+ * @returns A promise that resolves when the update process is complete.
+ * @throws If the backend command fails or no update is available.
+ */
+export const downloadAndInstallUpdate = (): Promise<void> => {
+  return invoke('download_and_install_update_command');
+};
+
+/**
+ * Fetches the advent calendar data from the backend.
+ *
+ * @returns A promise that resolves to an array of AdventCalendarDay objects.
+ * @throws If the backend command fails.
+ */
+export const getAdventCalendar = (): Promise<AdventCalendarDay[]> => {
+  return invoke('get_advent_calendar_command');
+};
+
+/**
+ * Claims a reward for a specific day in the advent calendar.
+ *
+ * @param tag The day number (1-24) to claim.
+ * @returns A promise that resolves to the claimed AdventCalendarDay.
+ * @throws If the backend command fails.
+ */
+export const claimAdventCalendarDay = (tag: number): Promise<AdventCalendarDay> => {
+  return invoke('claim_advent_calendar_day_command', { tag });
+};
+
+export const getOwnedThemes = (): Promise<LauncherTheme[]> => {
+  return invoke('get_owned_themes_command');
+};
+
+/**
+ * Fetches all notifications for the current user.
+ *
+ * @returns A promise that resolves to an array of UserNotification objects.
+ * @throws If the backend command fails.
+ */
+export const getNotifications = (): Promise<UserNotification[]> => {
+  return invoke('get_notifications');
+};
+
+/**
+ * Marks all notifications as read.
+ *
+ * @returns A promise that resolves when all notifications are marked as read.
+ * @throws If the backend command fails.
+ */
+export const markAllNotificationsRead = (): Promise<void> => {
+  return invoke('mark_all_notifications_read');
+};
+
+/**
+ * Marks a specific notification as read.
+ *
+ * @param notificationId The ID of the notification to mark as read.
+ * @returns A promise that resolves when the notification is marked as read.
+ * @throws If the backend command fails.
+ */
+export const markNotificationRead = (notificationId: string): Promise<void> => {
+  return invoke('mark_notification_read', { notificationId });
+};
+
+export interface UniquePlayersResponse {
+  count: number;
+  windowHours: number;
+  computedAtMs: number;
+}
+
+/**
+ * Fetches the unique-players-in-the-last-24h stat from the backend
+ * (cached server-side for 30 minutes).
+ */
+export const getUniquePlayers24h = (): Promise<UniquePlayersResponse> => {
+  return invoke('get_unique_players_24h_command');
+};
+
+
+// Re-export logging utilities for backward compatibility
+export { log as logMessage, logDebug as logMessageDebug, logInfo as logMessageInfo, logWarn as logMessageWarn, logError as logMessageError } from '../utils/logging-utils';

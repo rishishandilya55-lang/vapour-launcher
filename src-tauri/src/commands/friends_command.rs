@@ -1,0 +1,248 @@
+use crate::error::{AppError, CommandError};
+use crate::friends::api::FriendsApi;
+use crate::friends::chat_api::ChatApi;
+use crate::friends::models::{
+    Chat, ChatMessage, ComputedChat, FriendRequestWithUsers, FriendsFriendUser, FriendsUser,
+    OnlineState,
+};
+use crate::state::State;
+use uuid::Uuid;
+
+async fn get_auth_info() -> Result<(String, Uuid, String, bool), CommandError> {
+    let state = State::get().await.map_err(|e| CommandError::from(e))?;
+
+    let account = state
+        .minecraft_account_manager_v2
+        .get_active_account()
+        .await
+        .map_err(|e| CommandError::from(e))?
+        .ok_or_else(|| CommandError::from(AppError::NoCredentialsError))?;
+
+    let is_experimental = state.config_manager.get_config().await.is_experimental;
+
+    let norisk_token = if is_experimental {
+        account.norisk_credentials.experimental.as_ref()
+    } else {
+        account.norisk_credentials.production.as_ref()
+    }
+    .ok_or_else(|| CommandError { message: "No NoRisk token available".to_string(), kind: "NoToken".to_string(), ..Default::default() })?;
+
+    Ok((
+        norisk_token.value.clone(),
+        account.id,
+        account.username.clone(),
+        is_experimental,
+    ))
+}
+
+#[tauri::command]
+pub async fn get_friends() -> Result<Vec<FriendsFriendUser>, CommandError> {
+    Ok(Vec::new())
+}
+
+#[tauri::command]
+pub async fn get_pending_requests() -> Result<Vec<FriendRequestWithUsers>, CommandError> {
+    Ok(Vec::new())
+}
+
+#[tauri::command]
+pub async fn get_friends_user() -> Result<FriendsUser, CommandError> {
+    let (token, _, username, is_experimental) = get_auth_info().await?;
+
+    let user = FriendsApi::get_current_user(&token, &username, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(user)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn send_friend_request(target_name: String) -> Result<(), CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    FriendsApi::send_friend_request(&token, &target_name, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn accept_friend_request(target_uuid: Uuid) -> Result<(), CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    FriendsApi::accept_friend_request(&token, target_uuid, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn deny_friend_request(target_uuid: Uuid) -> Result<(), CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    FriendsApi::remove_friend(&token, target_uuid, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn remove_friend(target_uuid: Uuid) -> Result<(), CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    FriendsApi::remove_friend(&token, target_uuid, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_online_status(status: OnlineState) -> Result<OnlineState, CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    let new_status = FriendsApi::update_status(&token, status, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(new_status)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn toggle_friend_ping(friend_uuid: Uuid) -> Result<bool, CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    let enabled = FriendsApi::toggle_ping(&token, friend_uuid, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(enabled)
+}
+
+#[tauri::command]
+pub async fn update_privacy_setting(
+    setting: String,
+    value: bool,
+) -> Result<(), CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    FriendsApi::update_privacy_setting(&token, &setting, value, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_or_create_chat(friend_uuid: String) -> Result<Chat, CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    let uuid = Uuid::parse_str(&friend_uuid).map_err(|e| CommandError::from(AppError::ParseError(format!("Invalid UUID: {}", e))))?;
+
+    let chat = ChatApi::get_or_create_private_chat(&token, &uuid, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(chat)
+}
+
+#[tauri::command]
+pub async fn get_private_chats() -> Result<Vec<ComputedChat>, CommandError> {
+    Ok(Vec::new())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn get_chat_messages(chat_id: String, page: u32, limit: Option<u32>) -> Result<Vec<ChatMessage>, CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    let limit = limit.unwrap_or(25);
+
+    let messages = ChatApi::get_messages(&token, &chat_id, page, limit, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(messages)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn send_chat_message(
+    chat_id: String,
+    content: String,
+    relates_to: Option<String>,
+) -> Result<ChatMessage, CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    let message = ChatApi::send_message(&token, &chat_id, &content, relates_to, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(message)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn edit_chat_message(
+    message_id: String,
+    content: String,
+) -> Result<ChatMessage, CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    let message = ChatApi::edit_message(&token, &message_id, &content, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(message)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn delete_chat_message(message_id: String) -> Result<(), CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    ChatApi::delete_message(&token, &message_id, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn add_message_reaction(
+    message_id: String,
+    emoji: String,
+) -> Result<(), CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    ChatApi::add_reaction(&token, &message_id, &emoji, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn remove_message_reaction(
+    message_id: String,
+    emoji: String,
+) -> Result<(), CommandError> {
+    let (token, _, _, is_experimental) = get_auth_info().await?;
+
+    ChatApi::remove_reaction(&token, &message_id, &emoji, is_experimental)
+        .await
+        .map_err(|e| CommandError::from(e))?;
+
+    Ok(())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn open_friends_window(app: tauri::AppHandle) -> Result<(), CommandError> {
+    crate::utils::friends_window::open(&app).await.map_err(CommandError::from)
+}
+
+#[cfg(desktop)]
+#[tauri::command(rename_all = "camelCase")]
+pub async fn open_chat_window(app: tauri::AppHandle, friend_uuid: Uuid) -> Result<(), CommandError> {
+    crate::utils::friends_window::open_chat(&app, friend_uuid).await.map_err(CommandError::from)
+}

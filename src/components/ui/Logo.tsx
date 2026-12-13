@@ -1,0 +1,33 @@
+import { cn } from "../../lib/utils";
+
+interface LogoProps {
+  size?: "sm" | "md" | "lg";
+  className?: string;
+  onClick?: () => void;
+}
+
+export function Logo({ size = "md", className, onClick }: LogoProps) {
+  const sizeClasses = {
+    sm: "w-10 h-10",
+    md: "w-16 h-16",
+    lg: "w-24 h-24",
+  };
+
+  return (
+    <div 
+      className={cn(
+        "relative", 
+        sizeClasses[size], 
+        className,
+        onClick && "cursor-pointer hover:scale-105 transition-transform duration-200"
+      )}
+      onClick={onClick}
+    >
+      <img
+        src="/vapour-logo.svg"
+        alt="Vapour Client"
+        className="w-full h-full object-contain drop-shadow-[0_0_16px_rgba(56,189,248,0.35)]"
+      />
+    </div>
+  );
+}

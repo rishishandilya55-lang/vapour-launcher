@@ -1,0 +1,639 @@
+
+use std::path::PathBuf;
+
+use anyhow::{anyhow, bail, Context, Result};
+use ffmpeg_next::ffi as ff;
+
+use norisk_ipc::ticks_at;
+
+use crate::buffer::{Clip, Packet};
+use crate::codec::{planar_420, shown_at, Decoder, Frame};
+use crate::encoder::hw::av_error;
+use crate::encoder::video::TIME_BASE_DEN;
+use crate::writer::{write_mp4_with, TrackInfo};
+
+pub type Ratio = (i64, i64);
+
+#[derive(Debug, Clone)]
+pub struct VerticalResult {
+    pub path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub duration_seconds: f64,
+    pub size_bytes: u64,
+}
+
+pub fn centre_crop(width: u32, height: u32, ratio: Ratio) -> (u32, u32, u32, u32) {
+    let (across, down) = ratio;
+    let (width, height) = (width as i64, height as i64);
+
+    if (height * across / down) & !1 >= width {
+        let keep_width = width & !1;
+        let keep_height = (keep_width * down / across).min(height) & !1;
+        let spare = height - keep_height;
+        let top = (spare / 2) & !1;
+        return (
+            0,
+            (width - keep_width) as u32,
+            top as u32,
+            (spare - top) as u32,
+        );
+    }
+
+    let keep_height = height & !1;
+    let keep_width = (keep_height * across / down) & !1;
+    let spare = width - keep_width;
+    let left = (spare / 2) & !1;
+
+    (
+        left as u32,
+        (spare - left) as u32,
+        0,
+        (height - keep_height) as u32,
+    )
+}
+
+pub fn crop_ratio(shape: norisk_ipc::ClipShape, width: u32, height: u32) -> Ratio {
+    shape.ratio().unwrap_or((width as i64, height as i64))
+}
+
+pub fn to_decode(packets: &[Packet], start: i64, end: i64) -> &[Packet] {
+    let first = crate::trim::keyframe_index_at_or_before(packets, start).unwrap_or(0);
+    let rest = &packets[first..];
+    &rest[..rest.iter().take_while(|p| p.dts <= end).count()]
+}
+
+const REFERENCE_HEIGHT: f32 = 1080.0;
+
+pub fn at_frame_height(overlay: &norisk_ipc::ClipOverlay, frame_height: u32) -> norisk_ipc::ClipOverlay {
+    use norisk_ipc::OverlayKind;
+
+    let unit = frame_height as f32 / REFERENCE_HEIGHT;
+    let scaled = |value: u32| ((value as f32 * unit).round() as u32).max(1);
+    let kind = match &overlay.kind {
+        OverlayKind::Blur { strength } => OverlayKind::Blur { strength: scaled(*strength) },
+        OverlayKind::Arrow { colour, thickness, towards } => OverlayKind::Arrow {
+            colour: *colour,
+            thickness: scaled(*thickness),
+            towards: *towards,
+        },
+        OverlayKind::Text { content, size, colour, align, vertical } => OverlayKind::Text {
+            content: content.clone(),
+            size: scaled(*size),
+            colour: *colour,
+            align: *align,
+            vertical: *vertical,
+        },
+        other => other.clone(),
+    };
+    norisk_ipc::ClipOverlay { kind, ..overlay.clone() }
+}
+
+pub fn place(pts: i64, start: i64, end: i64, last: Option<i64>) -> Option<i64> {
+    (pts >= start && pts < end && last.is_none_or(|last| pts > last)).then_some(pts)
+}
+
+pub struct Gaps(Vec<(i64, i64)>);
+
+impl Gaps {
+    pub fn new(removed: &[norisk_ipc::Span], origin: i64, start: i64, end: i64) -> Self {
+        let at = |seconds: f64| ticks_at(origin, seconds, TIME_BASE_DEN as i64);
+        let mut spans: Vec<(i64, i64)> = removed
+            .iter()
+            .filter(|span| span.start_seconds.is_finite() && span.end_seconds.is_finite())
+            .map(|span| (at(span.start_seconds).max(start), at(span.end_seconds).min(end)))
+            .filter(|(from, to)| to > from)
+            .collect();
+        spans.sort_unstable();
+
+        let mut merged: Vec<(i64, i64)> = Vec::with_capacity(spans.len());
+        for (from, to) in spans {
+            match merged.last_mut() {
+                Some(last) if from <= last.1 => last.1 = last.1.max(to),
+                _ => merged.push((from, to)),
+            }
+        }
+        Gaps(merged)
+    }
+
+    fn squeeze(&self, pts: i64) -> i64 {
+        let mut removed = 0i64;
+        for &(from, to) in &self.0 {
+            if pts < from {
+                break;
+            }
+            if pts < to {
+                return from - removed;
+            }
+            removed += to - from;
+        }
+        pts - removed
+    }
+
+    pub fn shift(&self, pts: i64) -> Option<i64> {
+        (!self.0.iter().any(|&(from, to)| (from..to).contains(&pts))).then(|| self.squeeze(pts))
+    }
+
+    pub fn close(&self, packets: &[Packet]) -> Vec<Packet> {
+        packets
+            .iter()
+            .filter_map(|packet| {
+                let pts = self.shift(packet.pts)?;
+                Some(Packet {
+                    dts: packet.dts - (packet.pts - pts),
+                    pts,
+                    ..packet.clone()
+                })
+            })
+            .collect()
+    }
+}
+
+pub fn render(
+    request: &norisk_ipc::ExportVerticalRequest,
+    progress: impl Fn(u32, u32),
+) -> Result<VerticalResult> {
+    let mut used = None;
+    match render_with(request, &progress, &RENDER_ENCODERS, &mut used) {
+        Err(e)
+            if e.downcast_ref::<EncoderFault>().is_some()
+                && used.is_some_and(|name| HARDWARE_ENCODERS.contains(&name)) =>
+        {
+            log::warn!(
+                "Rendering with {} failed ({e:#}); rendering again on the processor",
+                used.map(|name| name.to_string_lossy()).unwrap_or_default()
+            );
+            render_with(request, &progress, &[CPU_ENCODER], &mut used)
+        }
+        done => done,
+    }
+}
+
+fn render_with(
+    request: &norisk_ipc::ExportVerticalRequest,
+    progress: &impl Fn(u32, u32),
+    encoders: &[&'static std::ffi::CStr],
+    used: &mut Option<&'static std::ffi::CStr>,
+) -> Result<VerticalResult> {
+    let destination = request.destination.as_path();
+    let clip = crate::trim::read(&request.source)?;
+    let ratio = crop_ratio(request.shape, clip.track.width, clip.track.height);
+
+    let (left, right, top, bottom) = centre_crop(clip.track.width, clip.track.height, ratio);
+    let width = clip.track.width.saturating_sub(left + right);
+    let height = clip.track.height.saturating_sub(top + bottom);
+
+    if width == 0 || height == 0 {
+        bail!(
+            "a {}x{} clip has no {}:{} middle to cut",
+            clip.track.width,
+            clip.track.height,
+            ratio.0,
+            ratio.1
+        );
+    }
+    if (left, right, top, bottom) == (0, 0, 0, 0) {
+        log::info!(
+            "{width}x{height} is already {}:{}; only re-encoding",
+            ratio.0,
+            ratio.1
+        );
+    }
+
+    log::info!(
+        "Cutting {}x{} down to {width}x{height} (dropping {left}+{right} across, {top}+{bottom} down)",
+        clip.track.width,
+        clip.track.height,
+    );
+
+    let duration = clip.duration_seconds();
+    let (start_seconds, end_seconds) = crate::trim::usable_range(
+        request.start_seconds.unwrap_or(0.0),
+        request.end_seconds.unwrap_or(duration),
+        duration,
+    )?;
+    let want_start = ticks_at(clip.first_pts, start_seconds, TIME_BASE_DEN as i64);
+    let want_end = ticks_at(clip.first_pts, end_seconds, TIME_BASE_DEN as i64);
+    let (picture_start, picture_end) = crate::trim::picture_window(
+        request.video_start_seconds,
+        request.video_end_seconds,
+        clip.first_pts,
+        want_start,
+        want_end,
+    );
+
+    let feed = to_decode(&clip.video, picture_start, picture_end);
+    let crop = (left, right, top, bottom);
+    let mut decoder = Decoder::open(&clip.track)?;
+    let bitrate = request
+        .bitrate_kbps
+        .map_or(DEFAULT_BITRATE, |kbps| i64::from(kbps.clamp(MIN_BITRATE_KBPS, MAX_BITRATE_KBPS)) * 1000);
+    let (mut encoder, name) = Encoder::open(width, height, clip.track.fps, bitrate, encoders)?;
+    *used = Some(name);
+
+    let gaps = Gaps::new(&request.removed, clip.first_pts, want_start, want_end);
+    let overlays: Vec<norisk_ipc::ClipOverlay> = request
+        .blanked
+        .iter()
+        .map(|span| norisk_ipc::ClipOverlay {
+            kind: norisk_ipc::OverlayKind::Box { colour: 0x000000 },
+            left: 0.0,
+            top: 0.0,
+            width: 1.0,
+            height: 1.0,
+            start_seconds: span.start_seconds,
+            end_seconds: span.end_seconds,
+        })
+        .chain(request.overlays.iter().map(|overlay| at_frame_height(overlay, clip.track.height)))
+        .collect();
+    let total = feed.len() as u32;
+    let mut packets: Vec<Packet> = Vec::with_capacity(feed.len());
+    let mut last = None;
+    let mut sent = 0usize;
+    let mut stamps = crate::overlay::Stamps::default();
+    let mut take = |frame: Frame| -> Result<()> {
+        let Some(pts) = place(shown_at(&frame), picture_start, picture_end, last) else {
+            return Ok(());
+        };
+        last = Some(pts);
+        let Some(shown) = gaps.shift(pts) else {
+            return Ok(());
+        };
+        planar_420(&frame, "rendering")?;
+        unsafe { (*frame.0).pts = pts };
+        paint(&frame, clip.first_pts, &overlays, &mut stamps)?;
+        unsafe { (*frame.0).pts = shown };
+        packets.extend(encoder.push(frame, crop).context(EncoderFault)?);
+        sent += 1;
+        Ok(())
+    };
+
+    for (index, packet) in feed.iter().enumerate() {
+        for frame in decoder.push(packet)? {
+            take(frame)?;
+        }
+        progress(index as u32 + 1, total);
+    }
+    for frame in decoder.finish()? {
+        take(frame)?;
+    }
+    packets.extend(encoder.finish().context(EncoderFault)?);
+    progress(total, total);
+
+    if sent == 0 {
+        bail!("no frames fall inside {start_seconds:.1}s to {end_seconds:.1}s");
+    }
+    let extradata = encoder.extradata();
+    if packets.is_empty() || extradata.is_empty() {
+        return Err(anyhow!("the encoder took {sent} frames but gave back no usable picture")
+            .context(EncoderFault));
+    }
+
+    let audio: Vec<_> = crate::trim::windowed_audio(
+        &clip.audio,
+        &request.levels,
+        clip.first_pts,
+        want_start,
+        want_end,
+    )
+    .into_iter()
+    .enumerate()
+    .map(|(index, source)| crate::trim::AudioSource {
+        packets: gaps.close(&source.packets),
+        quiet: hushed(&request.muted, index as u32, clip.first_pts, &gaps),
+        format: source.format,
+    })
+    .collect();
+    let audio = crate::trim::build_audio(&audio, &request.levels)?;
+    let bytes = crate::trim::total_bytes(&packets, &audio);
+    let end_pts = crate::trim::furthest_pts(&packets, &audio, want_end);
+
+    let cut = Clip {
+        start_pts: want_start,
+        end_pts,
+        bytes,
+        playback_start_pts: want_start,
+        packets,
+    };
+
+    let track = TrackInfo {
+        width,
+        height,
+        fps: clip.track.fps,
+        time_base_den: TIME_BASE_DEN as i64,
+        codec: norisk_ipc::ClipCodec::H264,
+        extradata,
+    };
+
+    let written = write_mp4_with(&cut, destination, &track, &audio, request.faststart)
+        .with_context(|| format!("could not write {}", destination.display()))?;
+
+    Ok(VerticalResult {
+        path: written.path,
+        width,
+        height,
+        duration_seconds: written.duration_seconds,
+        size_bytes: written.size_bytes,
+    })
+}
+
+pub fn hushed(muted: &[norisk_ipc::TrackCut], stream: u32, origin: i64, gaps: &Gaps) -> Vec<(i64, i64)> {
+    let at = |seconds: f64| ticks_at(origin, seconds, TIME_BASE_DEN as i64);
+    muted
+        .iter()
+        .filter(|cut| cut.stream == stream)
+        .filter(|cut| cut.start_seconds.is_finite() && cut.end_seconds.is_finite())
+        .map(|cut| (gaps.squeeze(at(cut.start_seconds)), gaps.squeeze(at(cut.end_seconds))))
+        .filter(|(from, to)| to > from)
+        .collect()
+}
+
+fn paint(
+    frame: &Frame,
+    origin: i64,
+    overlays: &[norisk_ipc::ClipOverlay],
+    stamps: &mut crate::overlay::Stamps,
+) -> Result<()> {
+    use crate::overlay::{covers, halve, rect_in, Plane};
+
+    if overlays.is_empty() {
+        return Ok(());
+    }
+
+    unsafe {
+        let seconds = ((*frame.0).pts - origin) as f64 / TIME_BASE_DEN as f64;
+        let wanted: Vec<_> = overlays
+            .iter()
+            .enumerate()
+            .filter(|(_, overlay)| covers(overlay, seconds))
+            .collect();
+        if wanted.is_empty() {
+            return Ok(());
+        }
+
+        let rc = ff::av_frame_make_writable(frame.0);
+        if rc < 0 {
+            bail!("could not make a frame writable to paint on: {}", av_error(rc));
+        }
+
+        let width = (*frame.0).width.max(0) as usize;
+        let height = (*frame.0).height.max(0) as usize;
+        let chroma_width = width.div_ceil(2);
+        let chroma_height = height.div_ceil(2);
+
+        for (number, overlay) in wanted {
+            let Some(rect) = rect_in(overlay, width, height) else {
+                continue;
+            };
+
+            let stride = (*frame.0).linesize[0].max(0) as usize;
+            if (*frame.0).data[0].is_null() || stride < width {
+                bail!("the decoder handed back a frame without a usable luma plane");
+            }
+            let mut luma = Plane {
+                data: std::slice::from_raw_parts_mut((*frame.0).data[0], stride * height),
+                stride,
+                width,
+                height,
+                channel: crate::overlay::Channel::Luma,
+            };
+            stamps.apply(number, &mut luma, rect, &overlay.kind);
+
+            let chroma = halve(rect, chroma_width, chroma_height);
+            for index in 1..3 {
+                let stride = (*frame.0).linesize[index].max(0) as usize;
+                if (*frame.0).data[index].is_null() || stride < chroma_width {
+                    continue;
+                }
+                let mut plane = Plane {
+                    data: std::slice::from_raw_parts_mut(
+                        (*frame.0).data[index],
+                        stride * chroma_height,
+                    ),
+                    stride,
+                    width: chroma_width,
+                    height: chroma_height,
+                    channel: if index == 1 {
+                        crate::overlay::Channel::Blue
+                    } else {
+                        crate::overlay::Channel::Red
+                    },
+                };
+                stamps.apply(number, &mut plane, chroma, &overlay.kind);
+            }
+        }
+    }
+
+    Ok(())
+}
+
+struct Encoder {
+    context: *mut ff::AVCodecContext,
+    packet: *mut ff::AVPacket,
+}
+
+const DEFAULT_BITRATE: i64 = 8_000_000;
+const MIN_BITRATE_KBPS: u32 = 500;
+const MAX_BITRATE_KBPS: u32 = 200_000;
+const CPU_ENCODER: &std::ffi::CStr = c"libx264";
+const HARDWARE_ENCODERS: [&std::ffi::CStr; 2] = [c"h264_nvenc", c"h264_amf"];
+const RENDER_ENCODERS: [&std::ffi::CStr; 3] =
+    [HARDWARE_ENCODERS[0], HARDWARE_ENCODERS[1], CPU_ENCODER];
+
+#[derive(Debug)]
+struct EncoderFault;
+
+impl std::fmt::Display for EncoderFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the video encoder failed")
+    }
+}
+
+impl Encoder {
+    fn open(
+        width: u32,
+        height: u32,
+        fps: u32,
+        bitrate: i64,
+        encoders: &[&'static std::ffi::CStr],
+    ) -> Result<(Self, &'static std::ffi::CStr)> {
+        for &name in encoders {
+            match Self::open_with(Some(name), width, height, fps, bitrate) {
+                Ok(opened) => {
+                    log::info!("Rendering with {}", name.to_string_lossy());
+                    return Ok(opened);
+                }
+                Err(e) => log::debug!("{} cannot render here: {e:#}", name.to_string_lossy()),
+            }
+        }
+        let (encoder, name) = Self::open_with(None, width, height, fps, bitrate)?;
+        log::info!("Rendering with FFmpeg's default H.264 encoder, {}", name.to_string_lossy());
+        Ok((encoder, name))
+    }
+
+    fn open_with(
+        name: Option<&std::ffi::CStr>,
+        width: u32,
+        height: u32,
+        fps: u32,
+        bitrate: i64,
+    ) -> Result<(Self, &'static std::ffi::CStr)> {
+        unsafe {
+            let codec = match name {
+                Some(name) => ff::avcodec_find_encoder_by_name(name.as_ptr()),
+                None => ff::avcodec_find_encoder(ff::AVCodecID::AV_CODEC_ID_H264),
+            };
+            if codec.is_null() {
+                bail!("not in this FFmpeg build");
+            }
+            let opened: &'static std::ffi::CStr = if (*codec).name.is_null() {
+                c"h264"
+            } else {
+                std::ffi::CStr::from_ptr((*codec).name)
+            };
+            let hardware = matches!(name, Some(name) if name != CPU_ENCODER);
+
+            let context = ff::avcodec_alloc_context3(codec);
+            if context.is_null() {
+                bail!("avcodec_alloc_context3 failed for the video encoder");
+            }
+
+            let fps = fps.max(1) as i64;
+            let mut guard = Self {
+                context,
+                packet: std::ptr::null_mut(),
+            };
+
+            (*context).width = width as i32;
+            (*context).height = height as i32;
+            (*context).pix_fmt = ff::AVPixelFormat::AV_PIX_FMT_YUV420P;
+            (*context).time_base = ff::AVRational {
+                num: 1,
+                den: TIME_BASE_DEN as i32,
+            };
+            (*context).framerate = ff::AVRational {
+                num: fps as i32,
+                den: 1,
+            };
+            (*context).gop_size = (fps * 2) as i32;
+            (*context).bit_rate = bitrate;
+            (*context).color_primaries = crate::encoder::video::COLOR_PRIMARIES;
+            (*context).color_trc = crate::encoder::video::COLOR_TRANSFER;
+            (*context).colorspace = crate::encoder::video::COLOR_SPACE;
+            (*context).color_range = crate::encoder::video::COLOR_RANGE;
+            (*context).chroma_sample_location = crate::encoder::video::CHROMA_LOCATION;
+            (*context).flags |= ff::AV_CODEC_FLAG_GLOBAL_HEADER as i32;
+            (*context).thread_count = 0;
+            if hardware {
+                (*context).max_b_frames = 0;
+            }
+            if !(*context).priv_data.is_null() {
+                let (key, value) = match name {
+                    Some(name) if name == c"h264_nvenc" => (c"preset", c"p4"),
+                    Some(name) if name == c"h264_amf" => (c"quality", c"speed"),
+                    _ => (c"preset", c"veryfast"),
+                };
+                ff::av_opt_set((*context).priv_data, key.as_ptr(), value.as_ptr(), 0);
+            }
+
+            let rc = ff::avcodec_open2(context, codec, std::ptr::null_mut());
+            if rc < 0 {
+                bail!("opening the H.264 encoder failed: {}", av_error(rc));
+            }
+
+            guard.packet = ff::av_packet_alloc();
+            if guard.packet.is_null() {
+                bail!("av_packet_alloc failed");
+            }
+
+            Ok((guard, opened))
+        }
+    }
+
+    fn extradata(&self) -> Vec<u8> {
+        unsafe {
+            let context = &*self.context;
+            if context.extradata.is_null() || context.extradata_size <= 0 {
+                return Vec::new();
+            }
+            std::slice::from_raw_parts(context.extradata, context.extradata_size as usize).to_vec()
+        }
+    }
+
+    fn push(&mut self, frame: Frame, crop: (u32, u32, u32, u32)) -> Result<Vec<Packet>> {
+        unsafe {
+            let (left, right, top, bottom) = crop;
+            (*frame.0).crop_left = left as usize;
+            (*frame.0).crop_right = right as usize;
+            (*frame.0).crop_top = top as usize;
+            (*frame.0).crop_bottom = bottom as usize;
+
+            let rc = ff::av_frame_apply_cropping(
+                frame.0,
+                ff::AV_FRAME_CROP_UNALIGNED as i32,
+            );
+            if rc < 0 {
+                bail!("cropping the frame failed: {}", av_error(rc));
+            }
+
+            (*frame.0).pict_type = ff::AVPictureType::AV_PICTURE_TYPE_NONE;
+
+            let rc = ff::avcodec_send_frame(self.context, frame.0);
+            if rc < 0 {
+                bail!("avcodec_send_frame failed: {}", av_error(rc));
+            }
+        }
+        self.drain()
+    }
+
+    fn finish(&mut self) -> Result<Vec<Packet>> {
+        unsafe {
+            let rc = ff::avcodec_send_frame(self.context, std::ptr::null());
+            if rc < 0 && rc != ff::AVERROR_EOF {
+                bail!("flushing the H.264 encoder failed: {}", av_error(rc));
+            }
+        }
+        self.drain()
+    }
+
+    fn drain(&mut self) -> Result<Vec<Packet>> {
+        let mut out = Vec::new();
+        loop {
+            let rc = unsafe { ff::avcodec_receive_packet(self.context, self.packet) };
+            if rc == ff::AVERROR(ff::EAGAIN) || rc == ff::AVERROR_EOF {
+                break;
+            }
+            if rc < 0 {
+                bail!("avcodec_receive_packet failed: {}", av_error(rc));
+            }
+
+            unsafe {
+                let packet = &*self.packet;
+                out.push(Packet {
+                    data: std::slice::from_raw_parts(packet.data, packet.size.max(0) as usize)
+                        .into(),
+                    pts: packet.pts,
+                    dts: if packet.dts == ff::AV_NOPTS_VALUE {
+                        packet.pts
+                    } else {
+                        packet.dts
+                    },
+                    keyframe: packet.flags & ff::AV_PKT_FLAG_KEY as i32 != 0,
+                });
+                ff::av_packet_unref(self.packet);
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        unsafe {
+            ff::av_packet_free(&mut self.packet);
+            ff::avcodec_free_context(&mut self.context);
+        }
+    }
+}
+
+unsafe impl Send for Encoder {}
