@@ -134,18 +134,18 @@ pub const ERROR_HTML: &str = r#"<!DOCTYPE html>
 
         .branding-bolt {
             display: inline-block;
-            color: #4f8eff;
+            color: #38bdf8;
             font-size: 1rem;
-            filter: drop-shadow(0 0 4px rgba(79, 142, 255, 0.5));
+            filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.55));
         }
     </style>
 </head>
 <body>
     <div class="container">
         <div class="branding">
-            <span>NORISK</span>
-            <span class="branding-bolt">⚡</span>
-            <span>CLIENT</span>
+            <span>VAPOUR</span>
+            <span class="branding-bolt">✦</span>
+            <span>LAUNCHER</span>
         </div>
         <div class="icon-wrapper">
             <svg class="error-icon" viewBox="0 0 24 24">
