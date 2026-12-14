@@ -455,10 +455,15 @@ impl ProcessManager {
 
         #[cfg(unix)]
         {
-            // Potentially unnecessary if handled by dropping Child, but kept for safety
-            // use std::os::unix::process::CommandExt;
-            // log::debug!("Applying setsid for Unix detachment.");
-            // command.setsid(); // Consider if really needed
+            use std::os::unix::process::CommandExt;
+            unsafe {
+                command.pre_exec(|| {
+                    if libc::setsid() == -1 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
         }
         #[cfg(windows)]
         {
@@ -471,13 +476,12 @@ impl ProcessManager {
             command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
         }
 
+        command.stdin(std::process::Stdio::null());
+
         let process_id = Uuid::new_v4();
         let session_start = Utc::now();
 
         let mut log_session_id: Option<String> = None;
-        let mut log_writer_handle: Option<
-            Arc<Mutex<crate::utils::bounded_log_writer::BoundedLogWriter>>,
-        > = None;
         {
             let session = crate::utils::log_archive::SessionInfo {
                 process_id,
@@ -493,30 +497,34 @@ impl ProcessManager {
             };
             match crate::utils::log_archive::create_session(&session) {
                 Ok((session_id, log_path)) => {
-                    match crate::utils::bounded_log_writer::BoundedLogWriter::create(
-                        log_path.clone(),
-                    )
-                    .await
-                    {
-                        Ok(writer) => {
-                            command.stdout(std::process::Stdio::piped());
-                            command.stderr(std::process::Stdio::piped());
+                    // Redirect stdout/stderr directly to the log file rather than piping through the launcher.
+                    // Piped stdio triggers SIGPIPE in Minecraft if the launcher process later exits.
+                    match open_detached_log_stdio(&log_path) {
+                        Ok((stdout_stdio, stderr_stdio)) => {
+                            command.stdout(stdout_stdio);
+                            command.stderr(stderr_stdio);
                             log_session_id = Some(session_id);
-                            log_writer_handle = Some(Arc::new(Mutex::new(writer)));
                             log::info!(
-                                "Capturing game stdout/stderr to {:?} (capped at {} MB, rotates to .N.gz)",
-                                log_path,
-                                crate::utils::bounded_log_writer::MAX_LOG_BYTES / (1024 * 1024)
+                                "Redirecting detached game stdout/stderr directly to {:?}",
+                                log_path
                             );
                         }
-                        Err(e) => log::warn!(
-                            "Could not open {:?} for bounded stdout/stderr capture: {}",
-                            log_path,
-                            e
-                        ),
+                        Err(e) => {
+                            log::warn!(
+                                "Could not open {:?} for direct game logging, falling back to null stdio: {}",
+                                log_path,
+                                e
+                            );
+                            command.stdout(std::process::Stdio::null());
+                            command.stderr(std::process::Stdio::null());
+                        }
                     }
                 }
-                Err(e) => log::warn!("Could not create log session dir: {}", e),
+                Err(e) => {
+                    log::warn!("Could not create log session dir: {}", e);
+                    command.stdout(std::process::Stdio::null());
+                    command.stderr(std::process::Stdio::null());
+                }
             }
         }
 
@@ -528,21 +536,6 @@ impl ProcessManager {
             );
             AppError::ProcessSpawnFailed(e.to_string())
         })?;
-
-        if let Some(writer) = log_writer_handle.as_ref() {
-            if let Some(stdout) = child.stdout.take() {
-                let writer = writer.clone();
-                tokio::spawn(async move {
-                    crate::utils::bounded_log_writer::forward_pipe(stdout, writer, "stdout").await;
-                });
-            }
-            if let Some(stderr) = child.stderr.take() {
-                let writer = writer.clone();
-                tokio::spawn(async move {
-                    crate::utils::bounded_log_writer::forward_pipe(stderr, writer, "stderr").await;
-                });
-            }
-        }
 
         let pid = child.id().ok_or_else(|| {
             log::error!("Failed to get PID immediately after spawning process.");
@@ -1544,6 +1537,23 @@ impl PostInitializationHandler for ProcessManager {
         log::trace!("ProcessManager: Successfully completed on_state_ready.");
         Ok(())
     }
+}
+
+/// Opens direct file-backed stdout/stderr descriptors sharing one file offset so the
+/// game process has no stdio pipe dependency on the launcher process.
+pub fn open_detached_log_stdio(
+    log_path: &std::path::Path,
+) -> std::io::Result<(std::process::Stdio, std::process::Stdio)> {
+    let stdout_file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(log_path)?;
+    let stderr_file = stdout_file.try_clone()?;
+    Ok((
+        std::process::Stdio::from(stdout_file),
+        std::process::Stdio::from(stderr_file),
+    ))
 }
 
 pub fn default_processes_path() -> PathBuf {

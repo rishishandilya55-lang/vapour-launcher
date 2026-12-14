@@ -108,7 +108,7 @@ export function MinecraftTab() {
           disabled={saving}
         >
           <ToggleSwitch
-            checked={tempConfig?.close_to_tray || false}
+            checked={tempConfig?.close_to_tray ?? true}
             onChange={(checked) =>
               tempConfig && setTempConfig({ ...tempConfig, close_to_tray: checked })
             }

@@ -513,7 +513,7 @@ pub fn run() {
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
 
-            let _tray = TrayIconBuilder::new()
+            let tray = TrayIconBuilder::new()
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .tooltip("Vapour Launcher")
@@ -536,6 +536,7 @@ pub fn run() {
                     _ => {}
                 })
                 .build(app)?;
+            app.manage(tray);
 
             // --- Deep Link Setup ---
             // Register deep link schemes (needed for dev mode on Windows/Linux)

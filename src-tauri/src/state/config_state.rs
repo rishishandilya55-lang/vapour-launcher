@@ -14,7 +14,7 @@ use tokio::sync::{Mutex, RwLock};
 use uuid::Uuid;
 
 const CONFIG_FILENAME: &str = "launcher_config.json";
-pub const CONFIG_CURRENT_VERSION: u32 = 2;
+pub const CONFIG_CURRENT_VERSION: u32 = 3;
 
 /// Game initialization hooks
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
@@ -356,7 +356,7 @@ pub struct LauncherConfig {
     pub hooks: Hooks,
     #[serde(default = "default_hide_on_process_start")]
     pub hide_on_process_start: bool,
-    #[serde(default)]
+    #[serde(default = "default_close_to_tray")]
     pub close_to_tray: bool,
     #[cfg(desktop)]
     #[serde(default = "default_global_memory_settings")]
@@ -530,6 +530,10 @@ fn default_hide_on_process_start() -> bool {
     false
 }
 
+fn default_close_to_tray() -> bool {
+    true
+}
+
 #[cfg(desktop)]
 fn default_global_memory_settings() -> MemorySettings {
     const PREVIOUS_DEFAULT_MB: u32 = 3072;
@@ -577,6 +581,10 @@ impl LauncherConfig {
             self.clips.move_pause_key_off_shift();
             self.version = 2;
         }
+        if self.version < 3 {
+            self.close_to_tray = true;
+            self.version = 3;
+        }
         self.version != start
     }
 }
@@ -597,7 +605,7 @@ impl Default for LauncherConfig {
             last_played_profile: None,
             hooks: Hooks::default(),
             hide_on_process_start: default_hide_on_process_start(),
-            close_to_tray: false,
+            close_to_tray: default_close_to_tray(),
             #[cfg(desktop)]
             global_memory_settings: default_global_memory_settings(),
             global_custom_jvm_args: None,
@@ -1063,7 +1071,7 @@ fn apply_log_level(level: LogLevel) {
     crate::logging::set_log_level(level.into());
 }
 
-static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(false);
+static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 
 pub fn closes_to_tray() -> bool {
     CLOSE_TO_TRAY.load(Ordering::Relaxed)

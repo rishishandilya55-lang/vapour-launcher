@@ -1,18 +1,18 @@
 use noriskclient_launcher_v3_lib::state::config_state::{LauncherConfig, StreamerMode};
 
 #[test]
-fn closing_quits_the_launcher_unless_someone_chose_the_tray() {
-    assert!(!LauncherConfig::default().close_to_tray);
+fn closing_minimizes_to_tray_by_default() {
+    assert!(LauncherConfig::default().close_to_tray);
 }
 
 #[test]
-fn a_config_saved_before_the_tray_option_still_closes_for_real() {
+fn a_config_saved_before_the_tray_option_defaults_to_tray() {
     let mut saved = serde_json::to_value(LauncherConfig::default()).unwrap();
     saved.as_object_mut().unwrap().remove("close_to_tray");
 
     let loaded: LauncherConfig = serde_json::from_value(saved).unwrap();
 
-    assert!(!loaded.close_to_tray);
+    assert!(loaded.close_to_tray);
 }
 
 #[test]
@@ -106,6 +106,20 @@ mod upgrade {
         let mut config_b = config(1, "F8", "F10");
         config_b.upgrade();
         assert_eq!(config_b.clips.hotkey_toggle, "F10");
+    }
+
+    #[test]
+    fn version_two_enables_close_to_tray_once_while_preserving_v3_choice() {
+        let mut v2 = config(2, "F8", "Alt+F8");
+        v2.close_to_tray = false;
+        assert!(v2.upgrade());
+        assert!(v2.close_to_tray);
+        assert_eq!(v2.version, CONFIG_CURRENT_VERSION);
+
+        let mut v3_disabled = config(CONFIG_CURRENT_VERSION, "F8", "Alt+F8");
+        v3_disabled.close_to_tray = false;
+        assert!(!v3_disabled.upgrade());
+        assert!(!v3_disabled.close_to_tray);
     }
 }
 

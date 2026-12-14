@@ -3,6 +3,7 @@ mod ads_choice_store;
 mod config_state;
 mod content_cache_state;
 mod db;
+mod detached_process;
 mod event_state;
 mod launcher_news_cache;
 mod player_names;

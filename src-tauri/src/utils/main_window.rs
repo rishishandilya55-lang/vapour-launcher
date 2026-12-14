@@ -42,8 +42,11 @@ pub fn close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi) {
     log::info!("[Exit] Main window close requested");
     if !crate::state::config_state::closes_to_tray() {
         quit(window.app_handle());
-    } else if let Err(e) = window.hide() {
-        log::error!("Failed to hide the main window on close: {e}");
+    } else {
+        log::info!("[Tray] Hiding main window to system tray");
+        if let Err(e) = window.hide() {
+            log::error!("Failed to hide the main window on close: {e}");
+        }
     }
 }
 
