@@ -112,7 +112,7 @@ export function PlayTab() {
         />
 
         <div className="relative z-10 flex-1 px-8 py-6 flex flex-col justify-between gap-4">
-          {/* Clean Top Bar: Profile Selector + Skins */}
+          {/* Clean Top Bar: Profile Selector */}
           <div className="flex items-center justify-between gap-3">
             <div ref={profileDropdownRef} className="relative">
               <button
@@ -178,18 +178,6 @@ export function PlayTab() {
                 </div>
               )}
             </div>
-
-            <button
-              type="button"
-              onClick={() => navigate("/skins")}
-              className="no-radius inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[rgba(var(--accent-rgb),0.08)] hover:bg-[rgba(var(--accent-rgb),0.18)] border border-[rgba(var(--accent-rgb),0.24)] hover:border-[rgba(var(--accent-rgb),0.5)] text-xs font-medium text-zinc-100 transition-colors"
-            >
-              <Icon
-                icon="solar:user-circle-bold"
-                className="w-3.5 h-3.5 text-[var(--accent-light)]"
-              />
-              <span>Skins</span>
-            </button>
           </div>
 
           {/* Spacious Hero Content */}

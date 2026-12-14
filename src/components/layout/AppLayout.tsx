@@ -20,7 +20,6 @@ const VAPOUR_NAV_ITEMS: NavItem[] = [
   { id: "play", label: "Play", icon: "solar:home-2-bold" },
   { id: "profiles", label: "Profiles", icon: "solar:layers-minimalistic-bold" },
   { id: "mods", label: "Mods", icon: "solar:box-bold-duotone" },
-  { id: "store", label: "Store", icon: "solar:shop-2-bold" },
 ];
 
 export function AppLayout({

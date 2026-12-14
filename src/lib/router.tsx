@@ -31,9 +31,7 @@ export const router = createHashRouter([
       },
       {
         path: "store",
-        lazy: async () => ({
-          Component: (await import("../components/tabs/StoreTab")).StoreTab,
-        }),
+        element: <Navigate to="/play" replace />,
       },
       {
         path: "profilesv2/:profileId",
