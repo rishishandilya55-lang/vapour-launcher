@@ -36,68 +36,68 @@ export function VapourCdnStatusBadge({
   const sizeLabel = formatBytes(status?.contentLength ?? status?.localSize);
 
   const indicatorTone = loading
-    ? "bg-[#38BDF8] animate-pulse"
+    ? "bg-white animate-pulse"
     : !status
-      ? "bg-slate-400"
+      ? "bg-zinc-500"
       : !isOnline
         ? isCached
-          ? "bg-amber-400"
-          : "bg-rose-400"
+          ? "bg-zinc-400"
+          : "bg-zinc-600"
         : hasUpdate
-          ? "bg-[#818CF8] shadow-[0_0_10px_#818CF8]"
-          : "bg-emerald-400 shadow-[0_0_10px_#34d399]";
+          ? "bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)] animate-pulse"
+          : "bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)]";
 
   const statusText = loading
-    ? "Checking R2 CDN..."
+    ? "Checking R2..."
     : !status
       ? "Status unavailable"
       : !isOnline
         ? isCached
           ? "Offline (Cached)"
-          : "CDN Unreachable"
+          : "CDN Offline"
         : hasUpdate
           ? "Update Ready"
           : isCached
-            ? "Synced with R2"
+            ? "Synced"
             : "CDN Online";
 
   const etagShort = status?.etag
-    ? status.etag.replace(/"/g, "").slice(0, 10)
+    ? status.etag.replace(/"/g, "").slice(0, 8)
     : null;
 
   return (
-    <div className="no-radius inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-full bg-[#111520]/85 backdrop-blur-xl border border-white/[0.09] shadow-lg">
+    <div className="no-radius inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-full bg-[#111216]/90 backdrop-blur-md border border-white/15 shadow-lg">
       <div className="flex items-center gap-2">
         <span className={cn("w-2 h-2 rounded-full flex-shrink-0", indicatorTone)} />
-        <span className="text-xs font-semibold tracking-wide text-slate-100">
+        <span className="text-xs font-semibold tracking-wide text-white">
           {statusText}
         </span>
       </div>
 
-      <span className="text-white/15">|</span>
+      <span className="text-white/20">|</span>
 
       <span
-        className="text-[11px] font-mono text-[#7DD3FC]/90 truncate max-w-[200px]"
+        className="text-[11px] font-mono text-zinc-300 truncate max-w-[180px]"
         title={status?.jarUrl || VAPOUR_CDN_URL}
       >
         {VAPOUR_CDN_URL.replace("https://", "")}
       </span>
 
       {(sizeLabel || etagShort) && (
-        <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/[0.05] text-[10px] font-mono text-slate-300">
+        <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/[0.06] text-[10px] font-mono text-zinc-300">
           {sizeLabel && <span>{sizeLabel}</span>}
           {sizeLabel && etagShort && <span className="text-white/25">•</span>}
           {etagShort && <span>#{etagShort}</span>}
         </span>
       )}
 
-      <div className="flex items-center gap-1 pl-1">
+      <div className="flex items-center gap-1 pl-0.5">
         <button
           type="button"
           onClick={onRefresh}
           disabled={loading}
           title="Recheck Cloudflare R2 headers (ETag / Content-Length)"
-          className="no-radius p-1 rounded-full text-slate-400 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-40"
+          className="no-radius p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-40"
         >
           <Icon
             icon={loading ? "svg-spinners:ring-resize" : "solar:refresh-bold"}
@@ -112,10 +112,10 @@ export function VapourCdnStatusBadge({
             disabled={syncing}
             title="Sync vapour-1.21.4.jar + fabric-api + owo-lib now"
             className={cn(
-              "no-radius inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors disabled:opacity-50",
+              "no-radius inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition-colors disabled:opacity-50",
               hasUpdate
-                ? "bg-[#818CF8]/25 text-indigo-200 border border-[#818CF8]/40 hover:bg-[#818CF8]/35"
-                : "bg-[#38BDF8]/15 text-[#7DD3FC] border border-[#38BDF8]/30 hover:bg-[#38BDF8]/25",
+                ? "bg-white text-[#090A0D] hover:bg-zinc-200"
+                : "bg-white/10 text-white border border-white/20 hover:bg-white/20",
             )}
           >
             <Icon

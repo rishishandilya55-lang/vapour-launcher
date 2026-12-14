@@ -62,7 +62,7 @@ export function PlayTab() {
     useProfileLaunch({
       profileId,
       onLaunchSuccess: () => {
-        // State listener keeps running status updated
+        // Launch state updates via backend events
       },
     });
 
@@ -138,250 +138,253 @@ export function PlayTab() {
     statusMessage ||
     liveProfileState?.currentStep ||
     (isRunning
-      ? "Minecraft instance is currently running"
+      ? "Minecraft instance is currently active"
       : isVapourSupported
-        ? "Syncs vapour-1.21.4.jar, fabric-api & owo-lib on launch"
+        ? "Auto-syncs vapour-1.21.4.jar, fabric-api & owo-lib on launch"
         : activeProfile
-          ? `1.21.4 Fabric only for client JAR • More versions coming soon`
+          ? "Vapour Client only supports 1.21.4 Fabric right now — more coming soon"
           : "Select a profile to launch");
 
   const playerName =
     activeAccount?.minecraft_username || activeAccount?.username || "Steve";
 
   return (
-    <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-      {/* Center Play Arena (NoRisk layout feel with Vapour mist & perspective grid) */}
-      <div className="relative flex-1 flex flex-col items-center justify-between px-6 py-5 overflow-hidden min-h-[520px]">
-        {/* Subtle Vapour horizon perspective grid behind character */}
+    <div className="flex-1 w-full max-w-6xl mx-auto px-6 py-5 flex flex-col justify-between gap-5">
+      {/* Top Wide Hero Launch Banner (Lunar Banner Geometry + Vapour/NoRisk Play Stage) */}
+      <section className="relative rounded-xl border border-white/[0.11] bg-[#0D0E12] overflow-hidden shadow-[0_24px_55px_-26px_rgba(0,0,0,0.95)]">
+        {/* Monochrome horizon perspective grid inside Hero Banner */}
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 z-0 opacity-45 overflow-hidden"
+          className="pointer-events-none absolute inset-0 z-0 opacity-35"
         >
           <RetroGridEffect
             renderMode="both"
             isAnimationEnabled={!staticBackground}
-            customGridLineColor="rgba(56, 189, 248, 0.28)"
+            customGridLineColor="rgba(255, 255, 255, 0.16)"
           />
         </div>
 
-        {/* Top Bar: R2 Live CDN Badge */}
-        <div className="relative z-20 w-full flex flex-wrap items-center justify-between gap-3">
-          <VapourCdnStatusBadge
-            status={cdnStatus}
-            loading={checkingCdn}
-            syncing={syncingMods}
-            onRefresh={() => void fetchCdnStatus()}
-            onSyncNow={() => void handleSyncMods()}
-            canSync={isVapourSupported}
-          />
+        {/* Soft monochrome spotlight */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -top-24 left-1/3 w-[440px] h-[300px] rounded-full blur-[95px] opacity-20"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(255,255,255,0.45) 0%, transparent 72%)",
+          }}
+        />
 
-          <button
-            type="button"
-            onClick={() => navigate("/skins")}
-            className="no-radius hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#111520]/80 hover:bg-[#171D2D] border border-white/[0.09] text-xs font-medium text-slate-300 hover:text-white transition-colors"
-          >
-            <Icon icon="solar:user-circle-bold" className="w-3.5 h-3.5 text-[#818CF8]" />
-            <span>Change Skin</span>
-          </button>
-        </div>
-
-        {/* Center Character + Split 3D Launch Action Bar */}
-        <div className="relative z-10 flex flex-col items-center justify-center my-auto w-full max-w-md pt-2">
-          {/* Glowing Vapour backdrop emblem behind player */}
-          <div className="relative flex flex-col items-center justify-center w-full">
-            <div
-              aria-hidden
-              className="pointer-events-none absolute top-10 w-56 h-56 rounded-full opacity-35 blur-3xl"
-              style={{
-                background:
-                  "radial-gradient(circle, rgba(56,189,248,0.45) 0%, rgba(129,140,248,0.35) 55%, transparent 75%)",
-              }}
-            />
-            <img
-              src="/vapour-logo.svg"
-              alt=""
-              aria-hidden
-              className="pointer-events-none absolute top-12 w-44 h-44 object-contain opacity-[0.16] drop-shadow-[0_0_24px_rgba(56,189,248,0.4)]"
+        <div className="relative z-10 p-5 md:px-7 md:py-5 flex flex-col gap-4">
+          {/* Banner Top Strip: Live R2 CDN Status + Skin Shortcut */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <VapourCdnStatusBadge
+              status={cdnStatus}
+              loading={checkingCdn}
+              syncing={syncingMods}
+              onRefresh={() => void fetchCdnStatus()}
+              onSyncNow={() => void handleSyncMods()}
+              canSync={isVapourSupported}
             />
 
-            {/* Full unclipped PlayerRig */}
-            <div className="relative z-10 flex justify-center">
-              <PlayerRig
-                playerName={playerName}
-                playerId={activeAccount?.id}
-                outline={PLAY_RIG_OUTLINE}
-                scale={0.92}
-              />
+            <div className="flex items-center gap-2">
+              <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/10 text-[11px] font-medium text-zinc-300">
+                1.21.4 Fabric Only • More Coming Soon
+              </span>
+              <button
+                type="button"
+                onClick={() => navigate("/skins")}
+                className="no-radius inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-xs font-medium text-zinc-200 transition-colors"
+              >
+                <Icon icon="solar:user-circle-bold" className="w-3.5 h-3.5 text-white" />
+                <span>Skins</span>
+              </button>
             </div>
+          </div>
 
-            {/* Version Switcher Pill + Launch Split Bar anchored cleanly below torso */}
-            <div className="relative z-30 -mt-14 w-full max-w-[360px] flex flex-col items-center gap-2.5">
-              {/* Profile Selector (like NoRisk toggle slot above Launch button) */}
-              <div ref={profileDropdownRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setIsProfileMenuOpen((v) => !v)}
-                  className="no-radius inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#0B0D12]/90 hover:bg-[#151A28] border border-white/[0.14] hover:border-[#38BDF8]/45 text-xs font-medium text-slate-200 shadow-lg backdrop-blur-md transition-colors"
-                >
-                  <Icon
-                    icon="solar:layers-minimalistic-bold"
-                    className="w-3.5 h-3.5 text-[#38BDF8]"
-                  />
-                  <span className="max-w-[180px] truncate">
-                    {activeProfile
-                      ? activeProfile.name
-                      : profilesLoading
-                        ? "Loading profiles..."
-                        : "Select Profile"}
-                  </span>
-                  {activeProfile && (
-                    <span className="px-1.5 py-0.5 rounded bg-white/[0.07] text-[10px] font-mono text-[#7DD3FC]">
-                      {activeProfile.game_version}
-                    </span>
-                  )}
-                  <Icon
-                    icon="solar:alt-arrow-down-bold"
-                    className={cn(
-                      "w-3 h-3 text-slate-400 transition-transform",
-                      isProfileMenuOpen && "rotate-180",
-                    )}
-                  />
-                </button>
-
-                {isProfileMenuOpen && profiles.length > 0 && (
-                  <div className="vapour-glass absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-72 rounded-lg p-1.5 z-50">
-                    <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Switch Profile
-                    </div>
-                    <div className="max-h-56 overflow-y-auto custom-scrollbar space-y-1">
-                      {profiles.map((profile) => {
-                        const selected = profile.id === activeProfile?.id;
-                        return (
-                          <button
-                            key={profile.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedProfile(profile);
-                              setIsProfileMenuOpen(false);
-                            }}
-                            className={cn(
-                              "w-full flex items-center justify-between px-2.5 py-2 rounded text-left text-xs transition-colors",
-                              selected
-                                ? "bg-[#38BDF8]/20 text-white border border-[#38BDF8]/40"
-                                : "text-slate-300 hover:bg-white/[0.06]",
-                            )}
-                          >
-                            <span className="font-medium truncate">{profile.name}</span>
-                            <span className="ml-2 px-1.5 py-0.5 rounded bg-black/30 text-[10px] font-mono text-slate-400 flex-shrink-0">
-                              {profile.game_version} • {profile.loader}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+          {/* Banner Main Content: Centered/Left Launch Action Bar + Unclipped 3D PlayerRig */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-6">
+            <div className="lg:col-span-8 flex flex-col items-start gap-4 py-2">
+              <div>
+                <h2 className="font-smallcaps text-3xl sm:text-4xl font-bold tracking-wider vapour-gradient-text leading-none">
+                  Vapour Client
+                </h2>
+                <p className="mt-2 text-sm text-zinc-400 max-w-lg">
+                  {isVapourSupported
+                    ? "Monochrome Fabric 1.21.4 client environment with automatic R2 build checks and Modrinth dependency verification."
+                    : "Non-1.21.4 profiles launch normally without injecting the Vapour 1.21.4 client JAR."}
+                </p>
               </div>
 
-              {/* Signature Tactile 3D Split Launch Action Bar */}
-              <div className="w-full launch-split flex items-stretch shadow-[0_14px_34px_-10px_rgba(56,189,248,0.55)]">
-                <button
-                  type="button"
-                  disabled={!activeProfile || profilesLoading}
-                  onClick={() => void handleLaunch()}
-                  className={cn(
-                    "relative flex-1 h-[68px] px-5 border-2 border-b-4 rounded-l-lg flex flex-col items-center justify-center transition-all duration-150 disabled:opacity-45 disabled:cursor-not-allowed active:translate-y-[2px] active:border-b-2",
-                    isRunning
-                      ? "bg-rose-600/85 hover:bg-rose-600 border-rose-400/70 border-b-rose-800 text-white"
-                      : "text-white border-[#7DD3FC]/75 border-b-[#1E40AF]",
-                  )}
-                  style={
-                    isRunning
-                      ? undefined
-                      : {
-                          background:
-                            "linear-gradient(135deg, #0EA5E9 0%, #38BDF8 35%, #6366F1 100%)",
-                        }
-                  }
-                >
-                  <div className="flex items-center gap-2.5">
+              {/* Profile selector pill + Single-Line High-Contrast Split Launch Button */}
+              <div className="w-full max-w-[420px] flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div ref={profileDropdownRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setIsProfileMenuOpen((v) => !v)}
+                      className="no-radius inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-medium text-zinc-200 transition-colors"
+                    >
+                      <Icon
+                        icon="solar:layers-minimalistic-bold"
+                        className="w-3.5 h-3.5 text-white"
+                      />
+                      <span className="max-w-[180px] truncate">
+                        {activeProfile
+                          ? activeProfile.name
+                          : profilesLoading
+                            ? "Loading..."
+                            : "Select Profile"}
+                      </span>
+                      {activeProfile && (
+                        <span className="px-1.5 py-0.5 rounded bg-black/40 text-[10px] font-mono text-zinc-300">
+                          {activeProfile.game_version}
+                        </span>
+                      )}
+                      <Icon
+                        icon="solar:alt-arrow-down-bold"
+                        className={cn(
+                          "w-3 h-3 text-zinc-400 transition-transform",
+                          isProfileMenuOpen && "rotate-180",
+                        )}
+                      />
+                    </button>
+
+                    {isProfileMenuOpen && profiles.length > 0 && (
+                      <div className="vapour-glass absolute left-0 mt-2 w-72 rounded-xl p-1.5 z-50">
+                        <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                          Switch Profile
+                        </div>
+                        <div className="max-h-56 overflow-y-auto custom-scrollbar space-y-1">
+                          {profiles.map((profile) => {
+                            const selected = profile.id === activeProfile?.id;
+                            return (
+                              <button
+                                key={profile.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedProfile(profile);
+                                  setIsProfileMenuOpen(false);
+                                }}
+                                className={cn(
+                                  "w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left text-xs transition-colors",
+                                  selected
+                                    ? "bg-white text-[#090A0D] font-semibold"
+                                    : "text-zinc-300 hover:bg-white/[0.08]",
+                                )}
+                              >
+                                <span className="truncate">{profile.name}</span>
+                                <span
+                                  className={cn(
+                                    "ml-2 px-1.5 py-0.5 rounded text-[10px] font-mono flex-shrink-0",
+                                    selected
+                                      ? "bg-black/15 text-[#090A0D]"
+                                      : "bg-black/40 text-zinc-400",
+                                  )}
+                                >
+                                  {profile.game_version} • {profile.loader}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Split Launch Bar (Zero text wrapping!) */}
+                <div className="w-full launch-split flex items-stretch">
+                  <button
+                    type="button"
+                    disabled={!activeProfile || profilesLoading}
+                    onClick={() => void handleLaunch()}
+                    className={cn(
+                      "relative flex-1 h-14 px-5 border-2 border-b-4 rounded-l-lg flex items-center justify-center gap-3 transition-all duration-150 disabled:opacity-45 disabled:cursor-not-allowed active:translate-y-[2px] active:border-b-2",
+                      isRunning
+                        ? "bg-zinc-900 hover:bg-zinc-800 border-white/40 border-b-zinc-600 text-white"
+                        : "vapour-gradient-btn border-white border-b-zinc-400",
+                    )}
+                  >
                     {isBusy ? (
-                      <Icon icon="svg-spinners:ring-resize" className="w-6 h-6" />
+                      <Icon icon="svg-spinners:ring-resize" className="w-5 h-5" />
                     ) : isRunning ? (
-                      <Icon icon="solar:stop-circle-bold" className="w-6 h-6" />
+                      <Icon icon="solar:stop-circle-bold" className="w-5 h-5" />
                     ) : (
                       <Icon icon="solar:play-bold" className="w-5 h-5" />
                     )}
-                    <span className="font-smallcaps text-2xl tracking-wider leading-none">
+                    <span className="font-smallcaps text-xl tracking-wider whitespace-nowrap leading-none">
                       {isBusy
-                        ? "Launching"
+                        ? "Launching..."
                         : isRunning
-                          ? "Stop"
+                          ? "Stop Game"
                           : isVapourSupported
-                            ? "Launch Vapour 1.21.4"
-                            : "Launch"}
+                            ? "Launch 1.21.4"
+                            : "Launch Profile"}
                     </span>
-                  </div>
-                  <span className="mt-1 text-[11px] font-medium text-white/90 truncate max-w-[240px]">
-                    {isBusy
-                      ? activeStepLabel
-                      : activeProfile
-                        ? `${activeProfile.name} (${activeProfile.game_version})`
-                        : "Select a profile"}
-                  </span>
-                </button>
+                  </button>
 
-                <button
-                  type="button"
-                  disabled={!activeProfile}
-                  onClick={() =>
-                    activeProfile
-                      ? navigate(`/profilesv2/${activeProfile.id}`)
-                      : navigate("/profiles")
-                  }
-                  title="Instance settings & mods"
-                  className="w-14 h-[68px] border-2 border-b-4 border-l-0 rounded-r-lg flex items-center justify-center bg-[#151A28]/95 hover:bg-[#1E2538] border-[#7DD3FC]/60 border-b-[#1E40AF] text-[#7DD3FC] hover:text-white transition-all active:translate-y-[2px] active:border-b-2 disabled:opacity-45"
-                >
-                  <Icon icon="solar:tuning-2-bold" className="w-5 h-5" />
-                </button>
+                  <button
+                    type="button"
+                    disabled={!activeProfile}
+                    onClick={() =>
+                      activeProfile
+                        ? navigate(`/profilesv2/${activeProfile.id}`)
+                        : navigate("/profiles")
+                    }
+                    title="Instance settings & mods"
+                    className="w-14 h-14 border-2 border-b-4 border-l-0 rounded-r-lg flex items-center justify-center bg-[#18191F] hover:bg-[#23252E] border-white/25 border-b-zinc-600 text-white transition-all active:translate-y-[2px] active:border-b-2 disabled:opacity-45"
+                  >
+                    <Icon icon="solar:tuning-2-bold" className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-1">
+                  {isBusy && (
+                    <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className={cn(
+                          "h-full rounded-full bg-white transition-all duration-300",
+                          progressPct === 0 && "w-1/3 animate-indeterminate",
+                        )}
+                        style={progressPct > 0 ? { width: `${progressPct}%` } : undefined}
+                      />
+                    </div>
+                  )}
+                  <p className="text-[11px] text-zinc-400 truncate">
+                    {activeStepLabel}
+                  </p>
+                </div>
               </div>
+            </div>
 
-              {/* Compact launch progress / capability subtitle */}
-              <div className="w-full px-1 space-y-1">
-                {isBusy && (
-                  <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
-                    <div
-                      className={cn(
-                        "h-full rounded-full bg-gradient-to-r from-[#38BDF8] to-[#818CF8] transition-all duration-300",
-                        progressPct === 0 && "w-1/3 animate-indeterminate",
-                      )}
-                      style={progressPct > 0 ? { width: `${progressPct}%` } : undefined}
-                    />
-                  </div>
-                )}
-                <p className="text-center text-[11px] text-slate-400 truncate">
-                  {activeStepLabel}
-                </p>
+            {/* Right 4 Columns: Unclipped 3D PlayerRig */}
+            <div className="lg:col-span-4 flex items-center justify-center relative min-h-[280px]">
+              <img
+                src="/vapour-logo.svg"
+                alt=""
+                aria-hidden
+                className="pointer-events-none absolute w-40 h-40 object-contain opacity-[0.12]"
+              />
+              <div className="relative z-10 flex items-center justify-center">
+                <PlayerRig
+                  playerName={playerName}
+                  playerId={activeAccount?.id}
+                  outline={PLAY_RIG_OUTLINE}
+                  scale={0.60}
+                />
               </div>
             </div>
           </div>
         </div>
+      </section>
 
-        <div className="h-1" />
-      </div>
-
-      {/* Right-Hand Frosted Utility Rail (replaces NoRisk News/Ads RailPanel) */}
-      <aside
-        aria-label="Vapour Quick Controls"
-        className="relative z-20 w-full lg:w-[330px] xl:w-[350px] flex-shrink-0 border-t lg:border-t-0 lg:border-l border-white/[0.08] bg-[#0B0D12]/72 backdrop-blur-xl p-4 overflow-y-auto custom-scrollbar"
-      >
-        <VapourQuickCards
-          activeProfile={activeProfile}
-          isVapourSupported={isVapourSupported}
-          onSyncMods={handleSyncMods}
-          syncingMods={syncingMods}
-        />
-      </aside>
+      {/* Bottom 2-Region Monochrome Dashboard */}
+      <VapourQuickCards
+        activeProfile={activeProfile}
+        isVapourSupported={isVapourSupported}
+        onSyncMods={handleSyncMods}
+        syncingMods={syncingMods}
+      />
     </div>
   );
 }

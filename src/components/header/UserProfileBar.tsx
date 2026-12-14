@@ -29,14 +29,14 @@ export function UserProfileBar({ className }: UserProfileBarProps) {
           type="button"
           onClick={() => setIsAccountDropdownOpen((prev) => !prev)}
           className={cn(
-            "no-radius group flex items-center gap-2.5 h-9 pl-1.5 pr-3 rounded-xl transition-all duration-150",
-            "bg-[#111520]/85 hover:bg-[#161C2C] backdrop-blur-xl",
-            "border border-white/[0.09] hover:border-[#38BDF8]/40",
-            "text-slate-100 shadow-[0_8px_20px_-12px_rgba(0,0,0,0.85)]",
+            "no-radius group flex items-center gap-2.5 h-9 pl-1.5 pr-3 rounded-lg transition-all duration-150",
+            activeAccount
+              ? "bg-white/[0.07] hover:bg-white/[0.12] border border-white/15 hover:border-white/30 text-white"
+              : "bg-white text-[#090A0D] hover:bg-zinc-200 border border-white font-semibold",
           )}
         >
           {activeAccount ? (
-            <div className="relative flex-shrink-0 w-6 h-6 rounded-md overflow-hidden ring-1 ring-white/15">
+            <div className="relative flex-shrink-0 w-6 h-6 rounded overflow-hidden ring-1 ring-white/25">
               <PlayerHead
                 uuid={activeAccount.id}
                 username={displayName}
@@ -44,18 +44,15 @@ export function UserProfileBar({ className }: UserProfileBarProps) {
               />
             </div>
           ) : (
-            <div className="w-6 h-6 rounded-md bg-gradient-to-tr from-[#38BDF8]/25 to-[#818CF8]/25 border border-[#38BDF8]/30 flex items-center justify-center">
-              <Icon icon="solar:user-bold" className="w-3.5 h-3.5 text-[#38BDF8]" />
+            <div className="w-6 h-6 rounded bg-black/10 flex items-center justify-center">
+              <Icon icon="solar:user-bold" className="w-3.5 h-3.5 text-[#090A0D]" />
             </div>
           )}
 
-          <div className="flex items-center gap-2 max-w-[140px]">
-            <span
-              className={cn(
-                "w-1.5 h-1.5 rounded-full flex-shrink-0",
-                activeAccount ? "bg-emerald-400 shadow-[0_0_8px_#34d399]" : "bg-amber-400",
-              )}
-            />
+          <div className="flex items-center gap-1.5 max-w-[140px]">
+            {activeAccount && (
+              <span className="w-1.5 h-1.5 rounded-full bg-white flex-shrink-0" />
+            )}
             <span className="text-xs font-medium tracking-wide truncate">
               {displayName}
             </span>
@@ -64,8 +61,9 @@ export function UserProfileBar({ className }: UserProfileBarProps) {
           <Icon
             icon="solar:alt-arrow-down-bold"
             className={cn(
-              "w-3.5 h-3.5 text-slate-400 transition-transform duration-150",
-              isAccountDropdownOpen && "rotate-180 text-[#38BDF8]",
+              "w-3.5 h-3.5 transition-transform duration-150",
+              activeAccount ? "text-zinc-400" : "text-zinc-700",
+              isAccountDropdownOpen && "rotate-180",
             )}
           />
         </button>

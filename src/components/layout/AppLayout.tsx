@@ -31,7 +31,7 @@ export function AppLayout({
   const { style: surfaceStyle, shouldShowEffects } = useLauncherSurface(activeTab);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#0B0D12] text-slate-100 select-none">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#08090B] text-zinc-100 select-none">
       <VerticalNavbar
         items={VAPOUR_NAV_ITEMS}
         activeItem={activeTab}
@@ -46,7 +46,7 @@ export function AppLayout({
           style={surfaceStyle}
         >
           <LauncherBackdrop activeTab={activeTab} showEffects={shouldShowEffects} />
-          <div className="relative z-10 h-full flex flex-col">
+          <div className="relative z-10 min-h-full flex flex-col">
             {children}
           </div>
         </main>
@@ -79,40 +79,40 @@ function HeaderBar() {
 
   return (
     <header
-      className="h-16 flex-shrink-0 flex items-center justify-between px-6 border-b border-white/[0.08] bg-[#0B0D12]/75 backdrop-blur-xl z-20"
+      className="h-14 flex-shrink-0 flex items-center justify-between px-5 border-b border-white/[0.08] bg-[#08090B]/95 backdrop-blur-xl z-20"
       data-tauri-drag-region
     >
-      <div className="flex items-center gap-4" data-tauri-drag-region>
+      <div className="flex items-center gap-3.5" data-tauri-drag-region>
         <NavigationHistory />
 
-        <div className="flex flex-col" data-tauri-drag-region>
-          <div className="flex items-center gap-2.5" data-tauri-drag-region>
-            <h1
-              className="font-smallcaps text-2xl leading-none tracking-wider font-bold vapour-gradient-text"
-              data-tauri-drag-region
-            >
-              Vapour Client
-            </h1>
-            <span
-              className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#38BDF8]/10 border border-[#38BDF8]/25 text-[#7DD3FC]"
-              data-tauri-drag-region
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
-              1.21.4 Fabric
-            </span>
-          </div>
-          <span
-            className="text-[11px] text-slate-400 font-mono leading-tight mt-0.5"
+        <div className="h-4 w-px bg-white/10" />
+
+        <div className="flex items-center gap-2.5" data-tauri-drag-region>
+          <h1
+            className="font-smallcaps text-xl leading-none tracking-[0.16em] font-bold text-white"
             data-tauri-drag-region
           >
-            Vapour Launcher v{appVersion}
+            Vapour Client
+          </h1>
+          <span
+            className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-white/[0.06] border border-white/15 text-zinc-200"
+            data-tauri-drag-region
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-white" />
+            1.21.4 Fabric
+          </span>
+          <span
+            className="hidden md:inline-block text-[11px] text-zinc-500 font-mono"
+            data-tauri-drag-region
+          >
+            v{appVersion}
           </span>
         </div>
       </div>
 
       <div className="flex items-center gap-3">
         <UserProfileBar />
-        <WindowControls className="ml-2" />
+        <WindowControls className="ml-1" />
       </div>
     </header>
   );

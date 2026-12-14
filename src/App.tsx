@@ -110,7 +110,7 @@ export function App() {
 
   useEffect(() => {
     const root = document.documentElement;
-    const storedTheme = localStorage.getItem("vapour-theme-storage");
+    const storedTheme = localStorage.getItem("vapour-bw-theme-storage");
     if (storedTheme) {
       try {
         const themeData = JSON.parse(storedTheme);

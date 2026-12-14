@@ -44,8 +44,8 @@ export function VerticalNavbar({
       <aside
         aria-label="Primary Navigation"
         className={cn(
-          "relative w-[84px] h-full flex-shrink-0 flex flex-col items-center justify-between py-4 z-30",
-          "bg-[#0B0D12]/92 backdrop-blur-xl border-r border-white/[0.08]",
+          "relative w-[76px] h-full flex-shrink-0 flex flex-col items-center justify-between py-3.5 z-30",
+          "bg-[#08090B] border-r border-white/[0.08]",
           className,
         )}
       >
@@ -55,25 +55,19 @@ export function VerticalNavbar({
             type="button"
             onClick={() => handleSelect("play")}
             aria-label="Vapour Client Home"
-            className="group relative w-12 h-12 rounded-lg flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95"
-            style={{
-              background:
-                "linear-gradient(155deg, rgba(56,189,248,0.16), rgba(129,140,248,0.12))",
-              border: "1px solid rgba(56,189,248,0.32)",
-              boxShadow: "0 6px 20px -10px rgba(56,189,248,0.55)",
-            }}
+            className="group relative w-11 h-11 rounded-lg flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95 bg-white/[0.04] border border-white/15 hover:border-white/35"
           >
             <img
               src="/vapour-logo.svg"
               alt="Vapour Client"
-              className="w-7 h-7 object-contain drop-shadow-[0_0_8px_rgba(56,189,248,0.5)]"
+              className="w-7 h-7 object-contain"
             />
           </button>
 
-          <div className="w-10 h-px bg-white/10 my-0.5" />
+          <div className="w-8 h-px bg-white/10" />
 
-          {/* Main Navigation Buttons (NoRisk proportions + Vapour glow) */}
-          <nav className="flex flex-col items-center gap-2 w-full px-2">
+          {/* Primary Navigation Icons */}
+          <nav className="flex flex-col items-center gap-1.5 w-full px-2">
             {items.map((item) => {
               const isSelected = active === item.id;
               return (
@@ -84,43 +78,39 @@ export function VerticalNavbar({
                   onClick={() => !item.disabled && handleSelect(item.id)}
                   aria-current={isSelected ? "page" : undefined}
                   className={cn(
-                    "group relative w-full py-2.5 px-1 rounded-lg flex flex-col items-center justify-center gap-1 transition-all duration-150 border",
+                    "group relative w-full py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 transition-all duration-150 border",
                     isSelected
-                      ? "text-white border-[#38BDF8]/45 border-b-2 border-b-[#38BDF8]"
-                      : "text-slate-400 border-transparent hover:text-white hover:bg-white/[0.05] hover:border-white/[0.08]",
+                      ? "text-white border-white/30 bg-white/[0.09]"
+                      : "text-zinc-500 border-transparent hover:text-zinc-200 hover:bg-white/[0.04]",
                     item.disabled && "opacity-40 cursor-not-allowed",
                   )}
                 >
                   {isSelected && (
                     <motion.div
-                      layoutId="vapour-nav-active"
+                      layoutId="vapour-mono-active-bar"
                       transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 rounded-lg pointer-events-none"
-                      style={{
-                        background:
-                          "linear-gradient(180deg, rgba(56,189,248,0.18) 0%, rgba(129,140,248,0.12) 100%)",
-                      }}
+                      className="absolute -left-2 top-2 bottom-2 w-[3px] rounded-r-full bg-white"
                     />
                   )}
 
                   <Icon
                     icon={item.icon}
                     className={cn(
-                      "relative z-10 w-5 h-5 transition-transform duration-150 group-hover:scale-105",
-                      isSelected ? "text-[#38BDF8]" : "text-current",
+                      "w-[19px] h-[19px] transition-transform duration-150 group-hover:scale-105",
+                      isSelected ? "text-white" : "text-current",
                     )}
                   />
                   <span
                     className={cn(
-                      "relative z-10 font-smallcaps text-[11px] leading-none tracking-wider",
-                      isSelected ? "text-white" : "text-slate-400 group-hover:text-slate-200",
+                      "font-smallcaps text-[10px] leading-none tracking-wider",
+                      isSelected ? "text-white" : "text-zinc-500 group-hover:text-zinc-300",
                     )}
                   >
                     {item.label}
                   </span>
 
                   {item.badge !== undefined && item.badge > 0 && (
-                    <span className="absolute top-1.5 right-1.5 z-20 min-w-[16px] h-4 px-1 rounded-full bg-[#38BDF8] text-[#0B0D12] text-[10px] font-bold flex items-center justify-center">
+                    <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-white text-[#08090B] text-[9px] font-bold flex items-center justify-center">
                       {item.badge > 9 ? "9+" : item.badge}
                     </span>
                   )}
@@ -131,22 +121,23 @@ export function VerticalNavbar({
         </div>
 
         {/* Bottom Utility Actions */}
-        <div className="flex flex-col items-center gap-2 w-full px-2">
-          <div className="w-10 h-px bg-white/10 mb-0.5" />
+        <div className="flex flex-col items-center gap-1.5 w-full px-2">
+          <div className="w-8 h-px bg-white/10 mb-0.5" />
 
           <button
             type="button"
             onClick={() => onItemClick("settings")}
+            aria-label="Settings"
             className={cn(
               "group w-full py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 border transition-colors",
               active === "settings"
-                ? "text-white bg-[#38BDF8]/15 border-[#38BDF8]/40"
-                : "text-slate-400 border-transparent hover:text-white hover:bg-white/[0.05]",
+                ? "text-white bg-white/10 border-white/30"
+                : "text-zinc-500 border-transparent hover:text-zinc-200 hover:bg-white/[0.04]",
             )}
           >
             <Icon
               icon="solar:settings-bold"
-              className="w-5 h-5 transition-transform duration-200 group-hover:rotate-45"
+              className="w-[18px] h-[18px] transition-transform duration-200 group-hover:rotate-45"
             />
             <span className="font-smallcaps text-[10px] leading-none tracking-wider">
               Settings
@@ -157,10 +148,12 @@ export function VerticalNavbar({
             type="button"
             onClick={() => setIsCreditsOpen(true)}
             title="About & GPL-3.0 Credits"
-            className="w-full py-1.5 px-1 rounded-lg flex items-center justify-center gap-1 text-slate-500 hover:text-slate-200 hover:bg-white/[0.05] transition-colors"
+            className="w-full py-1.5 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.04] transition-colors"
           >
             <Icon icon="solar:info-circle-bold" className="w-4 h-4" />
-            <span className="font-smallcaps text-[10px] leading-none">About</span>
+            <span className="font-smallcaps text-[9px] leading-none tracking-wide">
+              About
+            </span>
           </button>
         </div>
       </aside>

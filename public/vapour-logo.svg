@@ -1,25 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
   <defs>
-    <linearGradient id="vapourGrad" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="55%" stop-color="#60A5FA"/>
-      <stop offset="100%" stop-color="#818CF8"/>
+    <linearGradient id="vapourMonoGrad" x1="20" y1="20" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="60%" stop-color="#E4E4E7"/>
+      <stop offset="100%" stop-color="#A1A1AA"/>
     </linearGradient>
-    <linearGradient id="vapourMist" x1="28" y1="96" x2="100" y2="28" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#818CF8" stop-opacity="0.06"/>
+    <linearGradient id="vapourMonoMist" x1="28" y1="96" x2="100" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.02"/>
     </linearGradient>
-    <filter id="vapourGlow" x="-15%" y="-15%" width="130%" height="130%">
-      <feGaussianBlur stdDeviation="3.5" result="blur"/>
-      <feMerge>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
   </defs>
-  <rect x="8" y="8" width="112" height="112" rx="28" fill="#0B0D12"/>
-  <rect x="9.5" y="9.5" width="109" height="109" rx="26.5" fill="url(#vapourMist)" stroke="url(#vapourGrad)" stroke-opacity="0.35" stroke-width="2"/>
-  <path d="M32 36L59.5 92H68.5L96 36H81.5L64 73.5L46.5 36H32Z" fill="url(#vapourGrad)" filter="url(#vapourGlow)"/>
-  <path d="M51 36L64 62.5L77 36" stroke="#E0F2FE" stroke-opacity="0.7" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M36 99C46 93 56 96 64 96C72 96 82 93 92 99" stroke="url(#vapourGrad)" stroke-opacity="0.55" stroke-width="2.5" stroke-linecap="round"/>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="#090A0D"/>
+  <rect x="9.5" y="9.5" width="109" height="109" rx="26.5" fill="url(#vapourMonoMist)" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="2"/>
+  <path d="M32 36L59.5 92H68.5L96 36H81.5L64 73.5L46.5 36H32Z" fill="url(#vapourMonoGrad)"/>
+  <path d="M51 36L64 62.5L77 36" stroke="#090A0D" stroke-opacity="0.45" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M36 99C46 93 56 96 64 96C72 96 82 93 92 99" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="2.5" stroke-linecap="round"/>
 </svg>

@@ -204,7 +204,7 @@ export function WelcomeScreen() {
           <img
             src="/vapour-logo.svg"
             alt="Vapour Client"
-            className="w-16 h-16 mb-6 drop-shadow-[0_0_28px_rgba(56,189,248,0.32)]"
+            className="w-16 h-16 mb-6 drop-shadow-[0_0_24px_rgba(255,255,255,0.22)]"
             style={rise(80)}
           />
 

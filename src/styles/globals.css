@@ -19,14 +19,14 @@
 }
 
 :root {
-    --background: 223 24% 6%;
-    --foreground: 210 40% 98%;
-    --card: 223 30% 10%;
+    --background: 220 14% 4%;
+    --foreground: 0 0% 98%;
+    --card: 220 12% 7%;
     --card-foreground: 0 0% 98%;
     --popover: 0 0% 12%;
     --popover-foreground: 0 0% 98%;
-    --primary: 199 93% 60%;
-    --primary-foreground: 223 24% 6%;
+    --primary: 0 0% 90%;
+    --primary-foreground: 0 0% 6%;
     --secondary: 217 10% 25%;
     --secondary-foreground: 210 40% 98%;
     --muted: 217 10% 25%;
@@ -61,11 +61,11 @@
     --spacing-xl: 2rem;
     --spacing-2xl: 3rem;
 
-    /* Default Vapour accent color */
-    --accent: #38BDF8;
-    --accent-hover: #818CF8;
-    --accent-shadow: rgba(56, 189, 248, 0.45);
-    --accent-rgb: 56, 189, 248;
+    /* Default Vapour Monochrome accent color */
+    --accent: #E4E4E7;
+    --accent-hover: #FFFFFF;
+    --accent-shadow: rgba(255, 255, 255, 0.24);
+    --accent-rgb: 228, 228, 231;
 }
 
 @keyframes fadeIn {
@@ -841,41 +841,43 @@ html.no-backdrop-blur .glass-scrim {
 .hover-scrollbar:hover::-webkit-scrollbar-thumb { background-color: rgba(var(--accent-rgb, 79, 142, 255), 0.35); }
 .hover-scrollbar::-webkit-scrollbar-thumb:hover { background-color: rgba(var(--accent-rgb, 56, 189, 248), 0.55); }
 
-/* Vapour Client frosted obsidian utility classes */
+/* Vapour Client Monochrome obsidian utility classes */
 .vapour-glass {
-  background: linear-gradient(155deg, rgba(19, 24, 38, 0.78) 0%, rgba(11, 13, 18, 0.86) 100%);
-  backdrop-filter: blur(22px) saturate(135%);
-  -webkit-backdrop-filter: blur(22px) saturate(135%);
-  border: 1px solid rgba(148, 163, 184, 0.13);
-  box-shadow: 0 20px 50px -26px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: linear-gradient(155deg, rgba(18, 19, 24, 0.9) 0%, rgba(9, 10, 13, 0.94) 100%);
+  backdrop-filter: blur(22px) saturate(110%);
+  -webkit-backdrop-filter: blur(22px) saturate(110%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 22px 50px -24px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .vapour-card {
-  background: linear-gradient(165deg, rgba(20, 25, 40, 0.72) 0%, rgba(12, 15, 24, 0.82) 100%);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  box-shadow: 0 14px 34px -20px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  transition: border-color 180ms ease, background 180ms ease, box-shadow 220ms ease;
+  background: linear-gradient(165deg, rgba(19, 20, 26, 0.86) 0%, rgba(11, 12, 16, 0.92) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 14px 32px -20px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 160ms ease, background 160ms ease, box-shadow 200ms ease;
 }
 
 .vapour-card:hover {
-  border-color: rgba(56, 189, 248, 0.28);
-  box-shadow: 0 18px 40px -22px rgba(56, 189, 248, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: 0 18px 36px -22px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .vapour-gradient-text {
-  background: linear-gradient(110deg, #E0F2FE 0%, #38BDF8 45%, #818CF8 100%);
+  background: linear-gradient(110deg, #FFFFFF 0%, #E4E4E7 55%, #A1A1AA 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 .vapour-gradient-btn {
-  background: linear-gradient(135deg, #38BDF8 0%, #6366F1 55%, #818CF8 100%);
-  box-shadow: 0 12px 32px -10px rgba(56, 189, 248, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  background: linear-gradient(180deg, #FFFFFF 0%, #E4E4E7 100%);
+  color: #090A0D;
+  box-shadow: 0 12px 28px -12px rgba(255, 255, 255, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
 .vapour-gradient-btn:hover {
-  box-shadow: 0 16px 38px -8px rgba(56, 189, 248, 0.65), 0 8px 24px -6px rgba(129, 140, 248, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+  background: linear-gradient(180deg, #FFFFFF 0%, #F4F4F5 100%);
+  box-shadow: 0 16px 34px -10px rgba(255, 255, 255, 0.5), inset 0 1px 0 #FFFFFF;
 }

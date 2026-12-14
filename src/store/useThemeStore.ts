@@ -14,6 +14,14 @@ export type AccentColor = {
 };
 
 export const ACCENT_COLORS: Record<string, AccentColor> = {
+  monochrome: {
+    name: "Monochrome",
+    value: "#E4E4E7",
+    hoverValue: "#FFFFFF",
+    shadowValue: "rgba(255, 255, 255, 0.25)",
+    light: "#FFFFFF",
+    dark: "#52525B",
+  },
   vapour: {
     name: "Vapour Mist",
     value: "#38BDF8",
@@ -269,12 +277,12 @@ interface ThemeState {
   shouldShowAnalyticsBanner: () => boolean;
 }
 
-const THEME_STORAGE_KEY = "vapour-theme-storage";
+const THEME_STORAGE_KEY = "vapour-bw-theme-storage";
 
 export const useThemeStore = create<ThemeState>()(
   persist(
     (set, get) => ({
-      accentColor: ACCENT_COLORS.vapour,
+      accentColor: ACCENT_COLORS.monochrome,
       isBackgroundAnimationEnabled: false,
       showNavLabels: true,
       staticBackground: true,

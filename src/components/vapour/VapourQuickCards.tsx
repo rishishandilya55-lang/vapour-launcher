@@ -151,241 +151,285 @@ export function VapourQuickCards({
     activeProfile?.mod_count ?? activeProfile?.mods?.length ?? 0;
 
   return (
-    <div className="flex flex-col gap-3.5">
-      {/* Panel 1: Mods & Client Stack */}
-      <div className="vapour-card rounded-lg p-4 flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
-              <Icon icon="solar:box-bold-duotone" className="w-4 h-4 text-[#38BDF8]" />
-              <span>Mods & Stack</span>
-            </div>
-            <p className="mt-1 text-xs text-slate-400">
-              {isVapourSupported
-                ? `Managed 1.21.4 core + ${extraModCount} profile ${extraModCount === 1 ? "mod" : "mods"}`
-                : activeProfile
-                  ? `${activeProfile.game_version} (${activeProfile.loader}) • ${extraModCount} ${extraModCount === 1 ? "mod" : "mods"}`
-                  : "No profile selected"}
-            </p>
-          </div>
-
+    <section
+      aria-label="Launcher Overview and Controls"
+      className="grid grid-cols-1 lg:grid-cols-12 gap-5"
+    >
+      {/* Left 8 Columns: Two Clean Cards (Lunar News-area proportions) */}
+      <div className="lg:col-span-8 flex flex-col gap-3">
+        <div className="flex items-center justify-between px-0.5">
+          <h2 className="font-smallcaps text-sm tracking-widest text-zinc-200">
+            Client Controls
+          </h2>
           <button
             type="button"
             onClick={() => openSettings()}
-            title="Launcher Settings"
-            className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-slate-300 hover:text-white transition-colors"
+            className="text-xs text-zinc-400 hover:text-white transition-colors"
           >
-            <Icon icon="solar:settings-bold" className="w-4 h-4" />
+            All Settings &rarr;
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          {isVapourSupported ? (
-            ["vapour-1.21.4.jar", "fabric-api", "owo-lib"].map((pkg) => (
-              <span
-                key={pkg}
-                className="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-slate-300"
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1">
+          {/* Card 1: Memory Allocation */}
+          <div className="vapour-card rounded-xl p-5 flex flex-col justify-between gap-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                  <Icon icon="solar:cpu-bolt-bold" className="w-4 h-4 text-white" />
+                  <span>Memory Allocation</span>
+                </div>
+                <p className="mt-1 text-xs text-zinc-500">
+                  {usesGlobalMemory ? "Global Standard JVM Heap" : "Profile JVM Heap"}
+                </p>
+              </div>
+
+              <div className="text-right font-mono">
+                <span className="text-2xl font-bold text-white">
+                  {(ramMb / 1024).toFixed(1)}
+                </span>
+                <span className="ml-1 text-xs font-semibold text-zinc-400">GB</span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="relative flex items-center">
+                <div className="w-full h-2 rounded-full bg-white/[0.08] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-zinc-300 to-white transition-all duration-150"
+                    style={{ width: `${ramPercentage}%` }}
+                  />
+                </div>
+                <input
+                  type="range"
+                  min={MIN_RAM_MB}
+                  max={maxSliderMb}
+                  step={STEP_RAM_MB}
+                  value={Math.min(maxSliderMb, Math.max(MIN_RAM_MB, ramMb))}
+                  onChange={(e) => handleRamChange(Number(e.target.value))}
+                  aria-label="Maximum RAM Allocation in Megabytes"
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                />
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                <span>2 GB</span>
+                <span className="font-mono text-zinc-300">
+                  {savingRam ? "Saving..." : `${ramMb} MB`}
+                </span>
+                <span>{(maxSliderMb / 1024).toFixed(0)} GB cap</span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {[4096, 6144, 8192]
+                .filter((preset) => preset <= maxSliderMb)
+                .map((preset) => {
+                  const selected = ramMb === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => handleRamChange(preset)}
+                      className={cn(
+                        "flex-1 py-1.5 rounded-lg text-xs font-semibold border transition-colors",
+                        selected
+                          ? "bg-white text-[#090A0D] border-white"
+                          : "bg-white/[0.04] border-white/10 text-zinc-400 hover:text-white hover:bg-white/[0.08]",
+                      )}
+                    >
+                      {preset / 1024} GB
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+
+          {/* Card 2: Mods & 1.21.4 Stack */}
+          <div className="vapour-card rounded-xl p-5 flex flex-col justify-between gap-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                  <Icon icon="solar:box-bold-duotone" className="w-4 h-4 text-white" />
+                  <span>Mods & Stack</span>
+                </div>
+                <p className="mt-1 text-xs text-zinc-400">
+                  {isVapourSupported
+                    ? `1.21.4 core + ${extraModCount} profile ${extraModCount === 1 ? "mod" : "mods"}`
+                    : activeProfile
+                      ? `${activeProfile.game_version} (${activeProfile.loader}) • ${extraModCount} ${extraModCount === 1 ? "mod" : "mods"}`
+                      : "Select a profile"}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => openSettings()}
+                title="Launcher Settings"
+                className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/10 text-zinc-300 hover:text-white transition-colors"
               >
-                {pkg}
-              </span>
-            ))
-          ) : (
-            <span className="px-2 py-1 rounded bg-amber-500/10 border border-amber-400/25 text-[11px] text-amber-200/90">
-              Client JAR: 1.21.4 Fabric only • More coming soon
-            </span>
-          )}
-        </div>
+                <Icon icon="solar:settings-bold" className="w-4 h-4" />
+              </button>
+            </div>
 
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => navigate("/mods")}
-            className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-white/[0.04] hover:bg-[#38BDF8]/15 border border-white/[0.08] hover:border-[#38BDF8]/40 text-xs font-medium text-slate-200 transition-colors"
-          >
-            <Icon icon="solar:widget-add-bold" className="w-3.5 h-3.5 text-[#38BDF8]" />
-            <span>Mods</span>
-          </button>
+            <div className="flex flex-wrap gap-1.5">
+              {isVapourSupported ? (
+                ["vapour-1.21.4.jar", "fabric-api", "owo-lib"].map((pkg) => (
+                  <span
+                    key={pkg}
+                    className="px-2.5 py-1 rounded-md bg-white/[0.05] border border-white/10 text-[11px] font-mono text-zinc-200"
+                  >
+                    {pkg}
+                  </span>
+                ))
+              ) : (
+                <span className="px-2.5 py-1 rounded-md bg-white/[0.05] border border-white/15 text-[11px] text-zinc-300">
+                  1.21.4 Fabric only • More versions coming soon
+                </span>
+              )}
+            </div>
 
-          <button
-            type="button"
-            onClick={handleOpenFolder}
-            disabled={!activeProfile}
-            className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-slate-200 transition-colors disabled:opacity-40"
-          >
-            <Icon icon="solar:folder-open-bold" className="w-3.5 h-3.5 text-slate-300" />
-            <span>Folder</span>
-          </button>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => navigate("/mods")}
+                className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 text-xs font-medium text-zinc-200 transition-colors"
+              >
+                <Icon icon="solar:widget-add-bold" className="w-3.5 h-3.5 text-white" />
+                <span>Mods</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => void onSyncMods()}
-            disabled={!activeProfile || !isVapourSupported || syncingMods}
-            title={
-              isVapourSupported
-                ? "Verify & sync 1.21.4 client JAR + dependencies"
-                : "Vapour Client currently only supports 1.21.4 Fabric"
-            }
-            className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-[#818CF8]/15 hover:bg-[#818CF8]/25 border border-[#818CF8]/35 text-xs font-medium text-indigo-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Icon
-              icon={syncingMods ? "svg-spinners:ring-resize" : "solar:refresh-circle-bold"}
-              className="w-3.5 h-3.5"
-            />
-            <span>{syncingMods ? "Sync" : "Verify"}</span>
-          </button>
+              <button
+                type="button"
+                onClick={handleOpenFolder}
+                disabled={!activeProfile}
+                className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 text-xs font-medium text-zinc-200 transition-colors disabled:opacity-40"
+              >
+                <Icon icon="solar:folder-open-bold" className="w-3.5 h-3.5 text-zinc-300" />
+                <span>Folder</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void onSyncMods()}
+                disabled={!activeProfile || !isVapourSupported || syncingMods}
+                title={
+                  isVapourSupported
+                    ? "Verify & sync 1.21.4 client JAR + dependencies"
+                    : "Vapour Client currently only supports 1.21.4 Fabric"
+                }
+                className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-white text-[#090A0D] hover:bg-zinc-200 border border-white text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Icon
+                  icon={syncingMods ? "svg-spinners:ring-resize" : "solar:refresh-circle-bold"}
+                  className="w-3.5 h-3.5"
+                />
+                <span>{syncingMods ? "Sync" : "Verify"}</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Panel 2: Memory Allocation */}
-      <div className="vapour-card rounded-lg p-4 flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
-              <Icon icon="solar:cpu-bolt-bold" className="w-4 h-4 text-[#38BDF8]" />
-              <span>Memory Allocation</span>
-            </div>
-            <p className="mt-0.5 text-[11px] text-slate-400">
-              {usesGlobalMemory ? "Global Standard Heap" : "Profile Heap"}
-            </p>
-          </div>
-
-          <div className="text-right font-mono">
-            <span className="text-lg font-bold text-white">
-              {(ramMb / 1024).toFixed(1)}
-            </span>
-            <span className="ml-1 text-xs font-semibold text-[#38BDF8]">GB</span>
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="relative flex items-center">
-            <div className="w-full h-2 rounded-full bg-white/[0.07] overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-[#38BDF8] to-[#818CF8] transition-all duration-150"
-                style={{ width: `${ramPercentage}%` }}
-              />
-            </div>
-            <input
-              type="range"
-              min={MIN_RAM_MB}
-              max={maxSliderMb}
-              step={STEP_RAM_MB}
-              value={Math.min(maxSliderMb, Math.max(MIN_RAM_MB, ramMb))}
-              onChange={(e) => handleRamChange(Number(e.target.value))}
-              aria-label="Maximum RAM Allocation in Megabytes"
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-            />
-          </div>
-
-          <div className="flex items-center justify-between text-[11px] text-slate-400">
-            <span>2 GB</span>
-            <span className="font-mono text-slate-300">
-              {savingRam ? "Saving..." : `${ramMb} MB`}
-            </span>
-            <span>{(maxSliderMb / 1024).toFixed(0)} GB</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {[4096, 6144, 8192]
-            .filter((preset) => preset <= maxSliderMb)
-            .map((preset) => {
-              const selected = ramMb === preset;
-              return (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => handleRamChange(preset)}
-                  className={cn(
-                    "flex-1 py-1.5 rounded-lg text-xs font-medium border transition-colors",
-                    selected
-                      ? "bg-[#38BDF8]/15 border-[#38BDF8]/45 text-[#7DD3FC]"
-                      : "bg-white/[0.03] border-white/[0.08] text-slate-400 hover:text-white hover:bg-white/[0.06]",
-                  )}
-                >
-                  {preset / 1024} GB
-                </button>
-              );
-            })}
-        </div>
-      </div>
-
-      {/* Panel 3: Account Switcher */}
-      <div className="vapour-card rounded-lg p-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
-            <Icon icon="solar:user-id-bold" className="w-4 h-4 text-[#818CF8]" />
-            <span>Minecraft Account</span>
-          </div>
-
+      {/* Right 4 Columns: Accounts & Profiles List (Lunar Friends-panel composition) */}
+      <div className="lg:col-span-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between px-0.5">
+          <h2 className="font-smallcaps text-sm tracking-widest text-zinc-200">
+            Accounts
+          </h2>
           <button
             type="button"
             onClick={() => void startLogin()}
             disabled={authLoading}
-            className="no-radius inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-[#38BDF8]/15 border border-white/[0.08] hover:border-[#38BDF8]/35 text-[11px] font-medium text-slate-200 transition-colors disabled:opacity-50"
+            className="text-xs text-zinc-400 hover:text-white transition-colors disabled:opacity-50"
           >
-            <Icon icon="solar:add-circle-bold" className="w-3.5 h-3.5 text-[#38BDF8]" />
-            <span>Add</span>
+            + Add Account
           </button>
         </div>
 
-        {activeAccount ? (
-          <div className="flex items-center gap-3 p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.08]">
-            <div className="w-8 h-8 rounded overflow-hidden ring-1 ring-[#38BDF8]/30 flex-shrink-0">
-              <PlayerHead
-                uuid={activeAccount.id}
-                username={activeAccount.minecraft_username || activeAccount.username}
-                size={32}
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <p className="text-sm font-semibold text-white truncate">
-                  {activeAccount.minecraft_username || activeAccount.username}
-                </p>
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 flex-shrink-0" />
+        <div className="vapour-card rounded-xl p-4 flex flex-col justify-between gap-3 flex-1">
+          {activeAccount ? (
+            <div className="flex items-center gap-3 p-2.5 rounded-lg bg-white/[0.06] border border-white/15">
+              <div className="w-9 h-9 rounded overflow-hidden ring-1 ring-white/25 flex-shrink-0">
+                <PlayerHead
+                  uuid={activeAccount.id}
+                  username={activeAccount.minecraft_username || activeAccount.username}
+                  size={36}
+                />
               </div>
-              <p className="text-[11px] text-slate-400">Active Microsoft Session</p>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <p className="text-sm font-semibold text-white truncate">
+                    {activeAccount.minecraft_username || activeAccount.username}
+                  </p>
+                  <span className="w-1.5 h-1.5 rounded-full bg-white flex-shrink-0" />
+                </div>
+                <p className="text-[11px] text-zinc-400">Active Session</p>
+              </div>
             </div>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => void startLogin()}
-            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 border border-[#38BDF8]/40 text-xs font-medium text-[#7DD3FC] transition-colors"
-          >
-            <Icon icon="simple-icons:microsoft" className="w-4 h-4" />
-            <span>Sign in with Microsoft</span>
-          </button>
-        )}
+          ) : (
+            <button
+              type="button"
+              onClick={() => void startLogin()}
+              disabled={authLoading}
+              className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-white text-[#090A0D] hover:bg-zinc-200 font-semibold text-xs transition-colors disabled:opacity-50"
+            >
+              <Icon icon="simple-icons:microsoft" className="w-4 h-4" />
+              <span>Sign in with Microsoft</span>
+            </button>
+          )}
 
-        {accounts.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-0.5">
-            {accounts.slice(0, 4).map((account) => {
-              const isCurrent = activeAccount?.id === account.id;
-              const name = account.minecraft_username || account.username;
-              return (
-                <button
-                  key={account.id}
-                  type="button"
-                  disabled={authLoading || isCurrent}
-                  onClick={() => void setActiveAccount(account.id)}
-                  title={`Switch to ${name}`}
-                  className={cn(
-                    "flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-medium border flex-shrink-0 transition-colors",
-                    isCurrent
-                      ? "bg-[#818CF8]/20 border-[#818CF8]/45 text-indigo-200"
-                      : "bg-white/[0.03] border-white/[0.08] text-slate-400 hover:text-white hover:bg-white/[0.06]",
-                  )}
-                >
-                  <PlayerHead uuid={account.id} username={name} size={16} />
-                  <span className="max-w-[76px] truncate">{name}</span>
-                </button>
-              );
-            })}
+          {/* Clean account list rows */}
+          <div className="space-y-1.5 max-h-[112px] overflow-y-auto custom-scrollbar">
+            {accounts.length > 0 ? (
+              accounts.map((account) => {
+                const isCurrent = activeAccount?.id === account.id;
+                const name = account.minecraft_username || account.username;
+                return (
+                  <button
+                    key={account.id}
+                    type="button"
+                    disabled={authLoading || isCurrent}
+                    onClick={() => void setActiveAccount(account.id)}
+                    className={cn(
+                      "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors border",
+                      isCurrent
+                        ? "bg-white/10 border-white/25 text-white"
+                        : "bg-white/[0.02] border-transparent text-zinc-400 hover:text-white hover:bg-white/[0.05]",
+                    )}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <PlayerHead uuid={account.id} username={name} size={18} />
+                      <span className="truncate font-medium">{name}</span>
+                    </div>
+                    <span className="text-[10px] font-mono text-zinc-500">
+                      {isCurrent ? "ACTIVE" : "SWITCH"}
+                    </span>
+                  </button>
+                );
+              })
+            ) : (
+              <p className="text-xs text-zinc-500 py-2 text-center">
+                No saved Microsoft accounts yet
+              </p>
+            )}
           </div>
-        )}
+
+          {/* Profile summary footer */}
+          <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between text-xs">
+            <span className="text-zinc-400 truncate">
+              {activeProfile ? `${activeProfile.name}` : "Vapour Client 1.21.4"}
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate("/profiles")}
+              className="text-white hover:underline font-medium flex-shrink-0 ml-2"
+            >
+              Profiles &rarr;
+            </button>
+          </div>
+        </div>
       </div>
-    </div>
+    </section>
   );
 }

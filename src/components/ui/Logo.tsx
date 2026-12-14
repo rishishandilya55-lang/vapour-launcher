@@ -26,7 +26,7 @@ export function Logo({ size = "md", className, onClick }: LogoProps) {
       <img
         src="/vapour-logo.svg"
         alt="Vapour Client"
-        className="w-full h-full object-contain drop-shadow-[0_0_16px_rgba(56,189,248,0.35)]"
+        className="w-full h-full object-contain drop-shadow-[0_0_14px_rgba(255,255,255,0.22)]"
       />
     </div>
   );
