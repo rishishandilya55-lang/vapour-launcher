@@ -47,13 +47,17 @@ export function PlayerHead({
 
   return (
     <span
-      className={cn(
-        "flex items-center justify-center text-white font-smallcaps",
-        className,
-      )}
-      style={{ ...sizeStyle, ...style }}
-    >
-      {username?.charAt(0)?.toUpperCase() || "?"}
-    </span>
+      role="img"
+      aria-label={username ? t("skins.player_head_named", { name: username }) : t("skins.player_head")}
+      className={cn("block select-none", className)}
+      style={{
+        ...sizeStyle,
+        ...style,
+        backgroundImage: "url('/skins/steve.png')",
+        backgroundSize: "800% 800%",
+        backgroundPosition: "14.2857% 14.2857%",
+        imageRendering: "pixelated",
+      }}
+    />
   );
 }

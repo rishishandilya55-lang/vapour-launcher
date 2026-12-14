@@ -23,15 +23,19 @@ export function usePlayerAvatar({
   enabled = true,
 }: UsePlayerAvatarOptions): string | null {
   const activeAccountId = useMinecraftAuthStore((state) => state.activeAccount?.id);
+  const activeAccountAuthFlow = useMinecraftAuthStore(
+    (state) => state.activeAccount?.auth_flow,
+  );
   const skinRevision = useSkinStore((state) => state.skinRevision);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(() =>
     uuid ? avatarUrlCache.get(cacheKey(uuid, size, overlay)) ?? null : null,
   );
 
   const isSelf = sameUuid(uuid, activeAccountId);
+  const isOfflineSelf = isSelf && activeAccountAuthFlow === "Offline";
 
   useEffect(() => {
-    if (!uuid) {
+    if (!uuid || isOfflineSelf) {
       setAvatarUrl(null);
       return;
     }
@@ -58,7 +62,7 @@ export function usePlayerAvatar({
     return () => {
       cancelled = true;
     };
-  }, [uuid, size, overlay, enabled, isSelf, isSelf ? skinRevision : 0]);
+  }, [uuid, size, overlay, enabled, isSelf, isOfflineSelf, isSelf ? skinRevision : 0]);
 
   return avatarUrl;
 }

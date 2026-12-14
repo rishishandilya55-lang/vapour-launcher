@@ -45,7 +45,7 @@ export function VerticalNavbar({
         aria-label="Primary Navigation"
         className={cn(
           "relative w-[76px] h-full flex-shrink-0 flex flex-col items-center justify-between py-3.5 z-30",
-          "bg-[#08090B] border-r border-white/[0.08]",
+          "bg-[#08090B]/95 border-r border-[rgba(var(--accent-rgb),0.16)]",
           className,
         )}
       >
@@ -55,7 +55,7 @@ export function VerticalNavbar({
             type="button"
             onClick={() => handleSelect("play")}
             aria-label="Vapour Client Home"
-            className="group relative w-11 h-11 rounded-lg flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95 bg-white/[0.04] border border-white/15 hover:border-white/35"
+            className="group relative w-11 h-11 rounded-lg flex items-center justify-center transition-all duration-150 hover:scale-105 active:scale-95 bg-[rgba(var(--accent-rgb),0.08)] border border-[rgba(var(--accent-rgb),0.24)] hover:border-[rgba(var(--accent-rgb),0.55)]"
           >
             <img
               src="/vapour-logo.svg"
@@ -64,7 +64,7 @@ export function VerticalNavbar({
             />
           </button>
 
-          <div className="w-8 h-px bg-white/10" />
+          <div className="w-8 h-px bg-[rgba(var(--accent-rgb),0.18)]" />
 
           {/* Primary Navigation Icons */}
           <nav className="flex flex-col items-center gap-1.5 w-full px-2">
@@ -80,8 +80,8 @@ export function VerticalNavbar({
                   className={cn(
                     "group relative w-full py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 transition-all duration-150 border",
                     isSelected
-                      ? "text-white border-white/30 bg-white/[0.09]"
-                      : "text-zinc-500 border-transparent hover:text-zinc-200 hover:bg-white/[0.04]",
+                      ? "text-white border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.15)]"
+                      : "text-zinc-500 border-transparent hover:text-zinc-200 hover:bg-[rgba(var(--accent-rgb),0.06)]",
                     item.disabled && "opacity-40 cursor-not-allowed",
                   )}
                 >
@@ -89,7 +89,7 @@ export function VerticalNavbar({
                     <motion.div
                       layoutId="vapour-mono-active-bar"
                       transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                      className="absolute -left-2 top-2 bottom-2 w-[3px] rounded-r-full bg-white"
+                      className="absolute -left-2 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--accent)] shadow-[0_0_10px_var(--accent-shadow)]"
                     />
                   )}
 
@@ -97,7 +97,7 @@ export function VerticalNavbar({
                     icon={item.icon}
                     className={cn(
                       "w-[19px] h-[19px] transition-transform duration-150 group-hover:scale-105",
-                      isSelected ? "text-white" : "text-current",
+                      isSelected ? "text-[var(--accent-light)]" : "text-current",
                     )}
                   />
                   <span
@@ -110,7 +110,7 @@ export function VerticalNavbar({
                   </span>
 
                   {item.badge !== undefined && item.badge > 0 && (
-                    <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-white text-[#08090B] text-[9px] font-bold flex items-center justify-center">
+                    <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-[9px] font-bold flex items-center justify-center">
                       {item.badge > 9 ? "9+" : item.badge}
                     </span>
                   )}
@@ -122,7 +122,7 @@ export function VerticalNavbar({
 
         {/* Bottom Utility Actions */}
         <div className="flex flex-col items-center gap-1.5 w-full px-2">
-          <div className="w-8 h-px bg-white/10 mb-0.5" />
+          <div className="w-8 h-px bg-[rgba(var(--accent-rgb),0.18)] mb-0.5" />
 
           <button
             type="button"
@@ -131,8 +131,8 @@ export function VerticalNavbar({
             className={cn(
               "group w-full py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 border transition-colors",
               active === "settings"
-                ? "text-white bg-white/10 border-white/30"
-                : "text-zinc-500 border-transparent hover:text-zinc-200 hover:bg-white/[0.04]",
+                ? "text-white bg-[rgba(var(--accent-rgb),0.15)] border-[rgba(var(--accent-rgb),0.45)]"
+                : "text-zinc-500 border-transparent hover:text-zinc-200 hover:bg-[rgba(var(--accent-rgb),0.06)]",
             )}
           >
             <Icon

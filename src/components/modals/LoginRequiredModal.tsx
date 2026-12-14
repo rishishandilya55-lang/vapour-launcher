@@ -6,6 +6,7 @@ import { Button } from "../ui/buttons/Button";
 import { useThemeStore } from "../../store/useThemeStore";
 import { useMinecraftAuthStore } from "../../store/minecraft-auth-store";
 import { useAddMinecraftAccount } from "../../hooks/useAddMinecraftAccount";
+import { OfflineAccountForm } from "../account/OfflineAccountForm";
 
 interface LoginRequiredModalProps {
   onClose: () => void;
@@ -79,6 +80,15 @@ export function LoginRequiredModal({
         >
           {isLoading ? t("auth.login_required.cta_loading") : t("auth.login_required.cta")}
         </Button>
+
+        <div className="w-full mt-4 pt-4 border-t border-white/10">
+          <OfflineAccountForm
+            compact
+            submitLabel="Play Offline"
+            placeholder="Offline username..."
+            onSuccess={resumeLaunch}
+          />
+        </div>
 
         <button
           onClick={onClose}

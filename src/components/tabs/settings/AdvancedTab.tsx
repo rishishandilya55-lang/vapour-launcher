@@ -40,19 +40,6 @@ export function AdvancedTab() {
             size="md"
           />
         </SettingRow>
-        <SettingRow
-          label={t("settings.cache_natives")}
-          description={t("settings.cache_natives.tooltip")}
-          searchKeywords={kw("settings.cache_natives", "cache", "natives", "extraction", "performance")}
-          disabled={saving}
-        >
-          <ToggleSwitch
-            checked={tempConfig?.cache_natives_extraction ?? true}
-            onChange={(checked) => tempConfig && setTempConfig({ ...tempConfig, cache_natives_extraction: checked })}
-            disabled={saving}
-            size="md"
-          />
-        </SettingRow>
       </SettingsSection>
 
       <SettingsSection

@@ -15,6 +15,10 @@ export interface ActiveSkinTexture {
 type SkinTexture = Omit<ActiveSkinTexture, "loading">;
 
 const EMPTY: SkinTexture = { textureUrl: null, variant: "classic" };
+const OFFLINE_STEVE: SkinTexture = {
+  textureUrl: "/skins/steve.png",
+  variant: "classic",
+};
 
 function toDataUrl(base64: string): string {
   return base64.startsWith("data:") ? base64 : `data:image/png;base64,${base64}`;
@@ -23,9 +27,11 @@ function toDataUrl(base64: string): string {
 export function useActiveSkinTexture(): ActiveSkinTexture {
   const { activeAccount } = useMinecraftAuthStore();
   const { skinRevision } = useSkinStore();
+  const isOffline = activeAccount?.auth_flow === "Offline";
 
   const { data, loading } = useAsyncResource<SkinTexture>(
     async () => {
+      if (isOffline) return OFFLINE_STEVE;
       const skin = await MinecraftSkinService.getActiveSkin();
       if (!skin?.base64_data) return EMPTY;
       return {
@@ -33,12 +39,17 @@ export function useActiveSkinTexture(): ActiveSkinTexture {
         variant: skin.variant ?? "classic",
       };
     },
-    [activeAccount?.id, skinRevision],
-    EMPTY,
-    { cacheKey: activeAccount?.id ? cosmeticCacheKeys.activeSkin(activeAccount.id) : undefined },
+    [activeAccount?.id, activeAccount?.auth_flow, skinRevision],
+    isOffline ? OFFLINE_STEVE : EMPTY,
+    {
+      cacheKey:
+        !isOffline && activeAccount?.id
+          ? cosmeticCacheKeys.activeSkin(activeAccount.id)
+          : undefined,
+    },
   );
 
-  return { ...data, loading };
+  return { ...data, loading: isOffline ? false : loading };
 }
 
 export function usePlayerSkinTexture(playerId: string | null | undefined): ActiveSkinTexture {

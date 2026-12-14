@@ -16,6 +16,7 @@ import { useWindowFocus } from '../../hooks/useWindowFocus';
 import { useMinecraftAuthStore } from '../../store/minecraft-auth-store';
 import { useQualitySettingsStore } from '../../store/quality-settings-store';
 import { useThemeStore } from '../../store/useThemeStore';
+import { sameUuid } from '../../lib/uuid';
 
 const NO_ACCOUNT_SKIN_URL = "/skins/steve.png";
 const RIG_SHADOW = 'drop-shadow(5px 10px 5px rgba(0,0,0,0.75))';
@@ -79,12 +80,15 @@ export function PlayerRig({ playerName, playerId, outline, scale = 1 }: PlayerRi
   const accentColor = useThemeStore((state) => state.accentColor);
   const activeAccount = useMinecraftAuthStore((state) => state.activeAccount);
   const shownId = playerId ?? activeAccount?.id;
+  const isSelf = !playerId || sameUuid(playerId, activeAccount?.id);
+  const isOfflineSelf =
+    isSelf && activeAccount?.auth_flow === "Offline";
   const ownSkin = useActiveSkinTexture();
-  const otherSkin = usePlayerSkinTexture(playerId);
-  const { textureUrl, variant, loading: skinLoading } = playerId ? otherSkin : ownSkin;
+  const otherSkin = usePlayerSkinTexture(isSelf ? null : playerId);
+  const { textureUrl, variant, loading: skinLoading } = isSelf ? ownSkin : otherSkin;
   const { cosmetics: equippedCosmetics, loading: cosmeticsLoading } =
-    useEquippedCosmetics(shownId);
-  const selectedIcon = useSelectedIcon(shownId);
+    useEquippedCosmetics(isOfflineSelf ? undefined : shownId);
+  const selectedIcon = useSelectedIcon(isOfflineSelf ? undefined : shownId);
   const idleEmote = useIdleEmote();
   const wants3d = useQualitySettingsStore((s) => s.cosmeticRenderer3d);
   const webglOk = isWebGLAvailable();
@@ -92,7 +96,7 @@ export function PlayerRig({ playerName, playerId, outline, scale = 1 }: PlayerRi
   const isWindowFocused = useWindowFocus();
   const hasAccount = !!shownId;
   const loading = useMinLoading(
-    hasAccount && (skinLoading || cosmeticsLoading),
+    hasAccount && !isOfflineSelf && (skinLoading || cosmeticsLoading),
     450,
   );
 
@@ -117,9 +121,17 @@ export function PlayerRig({ playerName, playerId, outline, scale = 1 }: PlayerRi
     [playerName, selectedIcon.url, selectedIcon.plus],
   );
 
-  const rigTextureUrl = hasAccount ? textureUrl : NO_ACCOUNT_SKIN_URL;
-  const rigVariant = hasAccount ? variant : "slim";
-  const rigCosmetics = hasAccount ? equipped : NO_COSMETICS;
+  const rigTextureUrl = isOfflineSelf
+    ? NO_ACCOUNT_SKIN_URL
+    : hasAccount
+      ? (textureUrl ?? NO_ACCOUNT_SKIN_URL)
+      : NO_ACCOUNT_SKIN_URL;
+  const rigVariant = isOfflineSelf
+    ? "classic"
+    : hasAccount && textureUrl
+      ? variant
+      : "classic";
+  const rigCosmetics = hasAccount && !isOfflineSelf ? equipped : NO_COSMETICS;
   const rigNametag = hasAccount
     ? ownNametag
     : { text: t('auth.noAccountNametag') };

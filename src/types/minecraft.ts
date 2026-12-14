@@ -6,6 +6,7 @@ export interface MinecraftAccount {
   access_token: string;
   refresh_token?: string;
   expires_at?: string;
+  auth_flow?: "Sisu" | "Direct" | "Offline" | null;
   /** If true, the UI should not show the child-protection multiplayer warning for this account */
   ignore_child_protection_warning?: boolean;
 }

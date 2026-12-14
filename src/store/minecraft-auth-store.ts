@@ -25,10 +25,30 @@ interface MinecraftAuthState {
 
   initializeAccounts: () => Promise<void>;
   addAccount: () => Promise<boolean>;
+  addOfflineAccount: (username: string) => Promise<boolean>;
   removeAccount: (accountId: string) => Promise<void>;
   setActiveAccount: (accountId: string) => Promise<void>;
   moveAccount: (accountId: string, toIndex: number) => Promise<void>;
 }
+
+const syncAccountsState = async (
+  set: (partial: Partial<MinecraftAuthState>) => void,
+) => {
+  const [accounts, activeAccount] = await Promise.all([
+    MinecraftAuthService.getAccounts(),
+    MinecraftAuthService.getActiveAccount(),
+  ]);
+  const updatedAccounts = accounts.map((account) => ({
+    ...account,
+    active: activeAccount ? account.id === activeAccount.id : false,
+  }));
+  set({
+    accounts: updatedAccounts,
+    activeAccount,
+    isLoading: false,
+    error: null,
+  });
+};
 
 export const useMinecraftAuthStore = create<MinecraftAuthState>((set, get) => ({
   accounts: [],
@@ -189,6 +209,23 @@ export const useMinecraftAuthStore = create<MinecraftAuthState>((set, get) => ({
         console.log("Account add cancelled by user.");
         set({ isLoading: false, error: null });
       }
+      return false;
+    }
+  },
+
+  addOfflineAccount: async (username: string) => {
+    try {
+      set({ isLoading: true, error: null });
+      const created = await MinecraftAuthService.addOfflineAccount(username);
+      await syncAccountsState(set);
+      toast.success(i18n.t("auth.success.account_added", { username: created.username }), {
+        duration: 1500,
+      });
+      return true;
+    } catch (error) {
+      const errorMessage = parseErrorMessage(error);
+      toast.error(errorMessage || "Failed to add offline account", { duration: 2500 });
+      set({ error: errorMessage, isLoading: false });
       return false;
     }
   },

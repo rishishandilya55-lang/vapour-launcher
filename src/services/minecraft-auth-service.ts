@@ -11,6 +11,15 @@ export class MinecraftAuthService {
     }
   }
 
+  static async addOfflineAccount(username: string): Promise<MinecraftAccount> {
+    try {
+      return await invoke<MinecraftAccount>("add_offline_account", { username });
+    } catch (error) {
+      console.error("Failed to add offline account:", error);
+      throw error;
+    }
+  }
+
   static async removeAccount(accountId: string): Promise<void> {
     try {
       await invoke("remove_account", { accountId });

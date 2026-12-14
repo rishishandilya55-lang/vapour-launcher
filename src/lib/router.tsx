@@ -30,6 +30,12 @@ export const router = createHashRouter([
         }),
       },
       {
+        path: "store",
+        lazy: async () => ({
+          Component: (await import("../components/tabs/StoreTab")).StoreTab,
+        }),
+      },
+      {
         path: "profilesv2/:profileId",
         lazy: profileDetail,
       },

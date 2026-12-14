@@ -65,13 +65,6 @@ export function GeneralTab() {
     setTempConfig({ ...tempConfig, auto_check_updates: checked });
   };
 
-  const handleConcurrentDownloadsChange = (value: number) => {
-    if (tempConfig) setTempConfig({ ...tempConfig, concurrent_downloads: value });
-  };
-  const handleConcurrentIoLimitChange = (value: number) => {
-    if (tempConfig) setTempConfig({ ...tempConfig, concurrent_io_limit: value });
-  };
-
   return (
     <div className="space-y-6">
       {confirmDialog}
@@ -269,36 +262,6 @@ export function GeneralTab() {
         )}
         {!isMobile && (
           <SettingRow
-            label={t("settings.open_logs")}
-            description={t("settings.open_logs.tooltip")}
-            searchKeywords={kw("settings.open_logs", "logs", "log", "protokoll")}
-            disabled={saving}
-          >
-            <ToggleSwitch
-              checked={tempConfig?.open_logs_after_starting || false}
-              onChange={(checked) => tempConfig && setTempConfig({ ...tempConfig, open_logs_after_starting: checked })}
-              disabled={saving}
-              size="md"
-            />
-          </SettingRow>
-        )}
-        {!isMobile && (
-          <SettingRow
-            label={t("settings.hide_window")}
-            description={t("settings.hide_window.tooltip")}
-            searchKeywords={kw("settings.hide_window", "window", "fenster", "hide", "verstecken", "minimize")}
-            disabled={saving}
-          >
-            <ToggleSwitch
-              checked={tempConfig?.hide_on_process_start || false}
-              onChange={(checked) => tempConfig && setTempConfig({ ...tempConfig, hide_on_process_start: checked })}
-              disabled={saving}
-              size="md"
-            />
-          </SettingRow>
-        )}
-        {!isMobile && (
-          <SettingRow
             label={t("settings.close_to_tray")}
             description={t("settings.close_to_tray.tooltip")}
             searchKeywords={kw("settings.close_to_tray", "tray", "close", "schliessen", "hintergrund", "background")}
@@ -337,52 +300,6 @@ export function GeneralTab() {
       </SettingsSection>
 
       <SettingsSection id="settings-section-interface" title={t("settings.sections.interface")} icon="solar:slider-horizontal-bold" keywords={kw("settings.sections.interface", "downloads", "interface", "oberfläche", "performance")}>
-        {!isMobile && (
-          <SettingRow
-            label={t("settings.concurrent_downloads")}
-            description={t("settings.concurrent_downloads.tooltip")}
-            searchKeywords={kw("settings.concurrent_downloads", "download", "downloads", "herunterladen", "parallel")}
-            disabled={saving}
-            vertical
-          >
-            <RangeSlider
-              value={tempConfig?.concurrent_downloads || 3}
-              onChange={handleConcurrentDownloadsChange}
-              min={1}
-              max={10}
-              step={1}
-              disabled={saving}
-              variant="flat"
-              size="sm"
-              minLabel="1"
-              maxLabel="10"
-              icon={<Icon icon="solar:multiple-forward-right-bold" className="w-3 h-3" />}
-            />
-          </SettingRow>
-        )}
-        {!isMobile && (
-          <SettingRow
-            label={t("settings.concurrent_io")}
-            description={t("settings.concurrent_io.tooltip")}
-            searchKeywords={kw("settings.concurrent_io", "io", "disk", "parallel", "festplatte")}
-            disabled={saving}
-            vertical
-          >
-            <RangeSlider
-              value={tempConfig?.concurrent_io_limit || 10}
-              onChange={handleConcurrentIoLimitChange}
-              min={1}
-              max={20}
-              step={1}
-              disabled={saving}
-              variant="flat"
-              size="sm"
-              minLabel="1"
-              maxLabel="20"
-              icon={<Icon icon="solar:server-bold" className="w-3 h-3" />}
-            />
-          </SettingRow>
-        )}
         <SettingRow
           label={t("settings.border_radius")}
           description={t("settings.border_radius.tooltip")}

@@ -133,3 +133,60 @@ fn frontend_sees_distinct_error_kinds() {
         "NoCredentialsError"
     );
 }
+
+#[test]
+fn offline_player_uuid_matches_minecraft_v3_spec() {
+    assert_eq!(
+        offline_player_uuid("Steve").to_string(),
+        "5627dd98-e6be-3c21-b8a8-e92344183641"
+    );
+}
+
+#[test]
+fn offline_username_validation_enforces_minecraft_rules() {
+    assert_eq!(validate_offline_username(" Steve_01 ").unwrap(), "Steve_01");
+    assert!(validate_offline_username("").is_err());
+    assert!(validate_offline_username("   ").is_err());
+    assert!(validate_offline_username("waytoolongusername17").is_err());
+    assert!(validate_offline_username("bad name").is_err());
+    assert!(validate_offline_username("bad-name!").is_err());
+}
+
+#[tokio::test]
+async fn offline_account_stores_and_skips_token_refresh() {
+    let temp = tempfile::tempdir().unwrap();
+    let store_path = temp.path().join("accounts.json");
+    let store = MinecraftAuthStore::new_with_store_path(store_path.clone())
+        .await
+        .unwrap();
+
+    let creds = store.add_offline_account("VapourPlayer").await.unwrap();
+    assert!(creds.is_offline());
+    assert_eq!(creds.username, "VapourPlayer");
+    assert_eq!(creds.id, offline_player_uuid("VapourPlayer"));
+    assert_eq!(creds.access_token, "0");
+    assert!(creds.active);
+
+    // Offline accounts never hit Microsoft or NoRisk token refresh endpoints.
+    let refresh_update = store
+        .update_norisk_and_microsoft_token(&creds, false)
+        .await
+        .unwrap();
+    assert!(refresh_update.is_none());
+
+    let refreshed = store
+        .get_account_by_id_with_refresh(creds.id, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(refreshed.id, creds.id);
+    assert!(refreshed.is_offline());
+
+    let reloaded = MinecraftAuthStore::new_with_store_path(store_path)
+        .await
+        .unwrap();
+    let all = reloaded.get_all_accounts().await.unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].username, "VapourPlayer");
+    assert!(all[0].is_offline());
+}

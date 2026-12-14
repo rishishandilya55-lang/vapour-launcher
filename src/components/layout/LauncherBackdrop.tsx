@@ -17,7 +17,7 @@ export function useLauncherSurface(_activeTab: string): {
     style: {
       backgroundColor: LAUNCHER_BASE_COLOR,
       backgroundImage:
-        "radial-gradient(65% 45% at 20% 0%, rgba(255, 255, 255, 0.04) 0%, transparent 72%), radial-gradient(50% 45% at 85% 100%, rgba(255, 255, 255, 0.03) 0%, transparent 75%)",
+        "radial-gradient(65% 45% at 18% 0%, rgba(var(--accent-rgb), 0.11) 0%, transparent 72%), radial-gradient(50% 45% at 88% 100%, rgba(var(--accent-rgb), 0.07) 0%, transparent 75%)",
     },
     shouldShowEffects: !staticBackground && isBackgroundAnimationEnabled,
   };
@@ -35,36 +35,36 @@ export function LauncherBackdrop({
       aria-hidden
       className="pointer-events-none absolute inset-0 overflow-hidden select-none z-0"
     >
-      {/* Subtle monochrome top illumination */}
+      {/* Accent-reactive ambient illumination */}
       <div
-        className="absolute -top-40 left-1/4 w-[580px] h-[580px] rounded-full opacity-20 blur-[120px]"
+        className="absolute -top-40 left-1/4 w-[620px] h-[620px] rounded-full opacity-25 blur-[130px]"
         style={{
           background:
-            "radial-gradient(circle, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 70%)",
+            "radial-gradient(circle, rgba(var(--accent-rgb), 0.34) 0%, rgba(var(--accent-rgb), 0) 70%)",
         }}
       />
 
-      {/* Subtle architectural dot matrix */}
+      {/* Architectural dot matrix */}
       <div
-        className="absolute inset-0 opacity-[0.12]"
+        className="absolute inset-0 opacity-[0.14]"
         style={{
           backgroundImage:
-            "radial-gradient(rgba(255, 255, 255, 0.28) 1px, transparent 1px)",
+            "radial-gradient(rgba(var(--accent-rgb), 0.28) 1px, transparent 1px)",
           backgroundSize: "24px 24px",
         }}
       />
 
-      {/* Crisp top hairline shimmer */}
+      {/* Crisp top hairline accent glow */}
       <div
-        className="absolute inset-x-0 top-0 h-px opacity-30"
+        className="absolute inset-x-0 top-0 h-px opacity-45"
         style={{
           background:
-            "linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.45) 50%, transparent 100%)",
+            "linear-gradient(90deg, transparent 0%, rgba(var(--accent-rgb), 0.65) 50%, transparent 100%)",
         }}
       />
 
       {showEffects && (
-        <div className="absolute inset-0 opacity-50 grayscale">
+        <div className="absolute inset-0 opacity-45">
           <BackgroundEffect />
         </div>
       )}

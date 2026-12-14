@@ -411,6 +411,17 @@ pub async fn set_active_account(account_id: Uuid) -> Result<(), CommandError> {
     Ok(())
 }
 
+/// Add or activate an offline Minecraft account
+#[tauri::command]
+pub async fn add_offline_account(username: String) -> Result<Credentials, CommandError> {
+    let state = State::get().await?;
+    let creds = state
+        .minecraft_account_manager_v2
+        .add_offline_account(&username)
+        .await?;
+    Ok(creds)
+}
+
 /// Get all Minecraft accounts
 #[tauri::command]
 pub async fn get_accounts() -> Result<Vec<Credentials>, CommandError> {

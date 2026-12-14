@@ -20,7 +20,7 @@ const VAPOUR_NAV_ITEMS: NavItem[] = [
   { id: "play", label: "Play", icon: "solar:home-2-bold" },
   { id: "profiles", label: "Profiles", icon: "solar:layers-minimalistic-bold" },
   { id: "mods", label: "Mods", icon: "solar:box-bold-duotone" },
-  { id: "skins", label: "Skins", icon: "solar:user-circle-bold" },
+  { id: "store", label: "Store", icon: "solar:shop-2-bold" },
 ];
 
 export function AppLayout({
@@ -79,26 +79,30 @@ function HeaderBar() {
 
   return (
     <header
-      className="h-14 flex-shrink-0 flex items-center justify-between px-5 border-b border-white/[0.08] bg-[#08090B]/95 backdrop-blur-xl z-20"
+      className="h-14 flex-shrink-0 flex items-center justify-between px-5 border-b border-[rgba(var(--accent-rgb),0.18)] bg-[#08090B]/95 backdrop-blur-xl z-20"
+      style={{
+        backgroundImage:
+          "linear-gradient(90deg, rgba(var(--accent-rgb), 0.08) 0%, transparent 48%, rgba(var(--accent-rgb), 0.04) 100%)",
+      }}
       data-tauri-drag-region
     >
       <div className="flex items-center gap-3.5" data-tauri-drag-region>
         <NavigationHistory />
 
-        <div className="h-4 w-px bg-white/10" />
+        <div className="h-4 w-px bg-[rgba(var(--accent-rgb),0.22)]" />
 
         <div className="flex items-center gap-2.5" data-tauri-drag-region>
           <h1
             className="font-smallcaps text-xl leading-none tracking-[0.16em] font-bold text-white"
             data-tauri-drag-region
           >
-            Vapour Client
+            Vapour Launcher
           </h1>
           <span
-            className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-white/[0.06] border border-white/15 text-zinc-200"
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[rgba(var(--accent-rgb),0.1)] border border-[rgba(var(--accent-rgb),0.28)] text-zinc-100"
             data-tauri-drag-region
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-white" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent)]" />
             1.21.4 Fabric
           </span>
           <span

@@ -6,6 +6,7 @@ import { useMinecraftAuthStore } from "../../store/minecraft-auth-store";
 import type { MinecraftAccount } from "../../types/minecraft";
 import { DropdownHeader } from "../ui/dropdown/DropdownHeader";
 import { DropdownFooter } from "../ui/dropdown/DropdownFooter";
+import { OfflineAccountForm } from "./OfflineAccountForm";
 import { DropdownDivider } from "../ui/dropdown/DropdownDivider";
 import { StatusMessage } from "../ui/StatusMessage";
 import { useEffect, useRef, useState } from "react";
@@ -118,21 +119,24 @@ export function MinecraftAccountManager({
         <DropdownDivider />
 
         <DropdownFooter>
-          <Button
-            variant="default"
-            onClick={handleAddAccount}
-            disabled={isLoading}
-            icon={
-              <Icon
-                icon={isLoading ? "svg-spinners:ring-resize" : "solar:add-circle-bold"}
-                className="w-3 h-3"
-              />
-            }
-            size="sm"
-            className="w-full"
-          >
-            {isLoading ? t('auth.processing') : t('auth.addAccount')}
-          </Button>
+          <div className="flex flex-col gap-2 w-full">
+            <Button
+              variant="default"
+              onClick={handleAddAccount}
+              disabled={isLoading}
+              icon={
+                <Icon
+                  icon={isLoading ? "svg-spinners:ring-resize" : "solar:add-circle-bold"}
+                  className="w-3 h-3"
+                />
+              }
+              size="sm"
+              className="w-full"
+            >
+              {isLoading ? t('auth.processing') : t('auth.addAccount')}
+            </Button>
+            <OfflineAccountForm compact submitLabel="Offline" />
+          </div>
         </DropdownFooter>
       </div>
     );
@@ -186,7 +190,12 @@ export function MinecraftAccountManager({
             </div>
           </div>
 
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <OfflineAccountForm
+              submitLabel="Add Offline"
+              placeholder="Offline username (1-16 chars)"
+              className="w-full sm:max-w-xs"
+            />
             <Button
               variant="success"
               onClick={handleAddAccount}
@@ -327,13 +336,18 @@ function AccountItem({
               className={isDropdownItem ? "text-xs" : ""}
             />
           </div>
-          <div className="min-w-0 flex items-center">
+          <div className="min-w-0 flex items-center gap-2">
             <h4
               className={`${isDropdownItem ? "text-lg" : "text-base"} text-white font-smallcaps truncate`}
               title={account.minecraft_username || account.username}
             >
               {account.minecraft_username || account.username}
             </h4>
+            {account.auth_flow === "Offline" && (
+              <span className="px-1.5 py-0.5 text-[10px] tracking-wider uppercase rounded bg-white/10 border border-white/15 text-zinc-300 flex-shrink-0">
+                Offline
+              </span>
+            )}
             {isActivating && (
               <Icon
                 icon="svg-spinners:ring-resize"

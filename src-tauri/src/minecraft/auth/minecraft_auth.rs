@@ -59,6 +59,8 @@ pub enum AuthFlow {
     Sisu,
     /// Direct OAuth flow (browser-based login, AuthMe style)
     Direct,
+    /// Offline player profile (no Microsoft authentication)
+    Offline,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -82,6 +84,12 @@ pub struct Credentials {
     pub mc_access_token_expires: Option<DateTime<Utc>>,
     #[serde(default)]
     pub twitch_token: Option<TwitchToken>,
+}
+
+impl Credentials {
+    pub fn is_offline(&self) -> bool {
+        matches!(self.auth_flow, Some(AuthFlow::Offline))
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -230,16 +238,21 @@ struct AccountStore {
 
 impl MinecraftAuthStore {
     pub async fn new() -> Result<Self> {
-        // Create accounts directory if it doesn't exist
-        let accounts_path = LAUNCHER_DIRECTORY.root_dir();
-        if !accounts_path.exists() {
-            std::fs::create_dir_all(&accounts_path)?;
+        let store_path = LAUNCHER_DIRECTORY.root_dir().join("accounts.json");
+        Self::new_with_store_path(store_path).await
+    }
+
+    #[doc(hidden)]
+    pub async fn new_with_store_path(store_path: PathBuf) -> Result<Self> {
+        if let Some(parent) = store_path.parent() {
+            if !parent.exists() {
+                std::fs::create_dir_all(parent)?;
+            }
         }
 
-        let store_path = accounts_path.join("accounts.json");
         let manager = Self {
             accounts: Arc::new(RwLock::new(Vec::new())),
-            store_path: store_path,
+            store_path,
             token: Arc::new(RwLock::new(None)),
             save_lock: Arc::new(Mutex::new(())),
         };
@@ -793,6 +806,38 @@ impl MinecraftAuthStore {
         Ok((creds.clone(), false))
     }
 
+    /// Add or activate an offline Minecraft account without Microsoft authentication.
+    pub async fn add_offline_account(&self, username: &str) -> Result<Credentials> {
+        let username = validate_offline_username(username)?;
+        let profile_id = offline_player_uuid(&username);
+        let far_future = Utc::now() + Duration::days(3650);
+
+        let credentials = Credentials {
+            id: profile_id,
+            username: username.clone(),
+            access_token: "0".to_string(),
+            refresh_token: String::new(),
+            expires: far_future,
+            norisk_credentials: NoRiskCredentials {
+                production: None,
+                experimental: None,
+            },
+            active: true,
+            ignore_child_protection_warning: true,
+            auth_flow: Some(AuthFlow::Offline),
+            mc_access_token_expires: Some(far_future),
+            twitch_token: None,
+        };
+
+        self.update_or_insert(credentials.clone()).await?;
+        info!(
+            "[Offline Auth] Added offline account '{}' ({})",
+            username, profile_id
+        );
+
+        Ok(credentials)
+    }
+
     async fn refresh_token(&self, creds: &Credentials) -> Result<Option<Credentials>> {
         info!(
             "[Token Refresh] Starting token refresh for account: {} (auth_flow: {:?})",
@@ -804,6 +849,13 @@ impl MinecraftAuthStore {
         // Use the stored auth_flow to determine which refresh method to use
         // For backwards compatibility, None defaults to trying Direct first, then SISU
         match creds.auth_flow {
+            Some(AuthFlow::Offline) => {
+                trace!(
+                    "[Token Refresh] Skipping refresh for offline account: {}",
+                    creds.username
+                );
+                Ok(Some(creds.clone()))
+            }
             Some(AuthFlow::Direct) => {
                 info!("[Token Refresh] Using Direct OAuth flow");
                 self.refresh_token_direct(creds, cred_id, profile_name).await
@@ -1094,6 +1146,14 @@ impl MinecraftAuthStore {
         creds: &Credentials,
         experimental_mode: bool,
     ) -> Result<Option<Credentials>> {
+        if creds.is_offline() {
+            trace!(
+                "[Token Check] Skipping token validation for offline account: {}",
+                creds.username
+            );
+            return Ok(None);
+        }
+
         trace!(
             "[Token Check] Starting token validation check for user: {}",
             creds.username
@@ -1378,6 +1438,9 @@ static REFRESH_UNREACHABLE: std::sync::Mutex<Option<(Uuid, std::time::Instant)>>
     std::sync::Mutex::new(None);
 
 fn mc_token_stale(creds: &Credentials) -> bool {
+    if creds.is_offline() {
+        return false;
+    }
     creds
         .mc_access_token_expires
         .map_or(true, |exp| exp <= Utc::now() + Duration::hours(12))
@@ -2485,4 +2548,106 @@ async fn mobile_install_id() -> Result<String> {
     tokio::fs::create_dir_all(LAUNCHER_DIRECTORY.root_dir()).await?;
     tokio::fs::write(&path, &id).await?;
     Ok(id)
+}
+
+/// Validates and trims an offline player username (1-16 ASCII `[A-Za-z0-9_]`).
+pub fn validate_offline_username(username: &str) -> Result<String> {
+    let trimmed = username.trim();
+    if trimmed.is_empty() || trimmed.len() > 16 {
+        return Err(AppError::AccountError(
+            "Offline username must be 1 to 16 characters long.".to_string(),
+        ));
+    }
+    if !trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err(AppError::AccountError(
+            "Offline username may only contain letters, numbers, and underscores.".to_string(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Computes Minecraft's deterministic UUID v3 for `"OfflinePlayer:<username>"`.
+pub fn offline_player_uuid(username: &str) -> Uuid {
+    let input = format!("OfflinePlayer:{}", username);
+    let mut digest = md5_digest(input.as_bytes());
+    digest[6] = (digest[6] & 0x0f) | 0x30;
+    digest[8] = (digest[8] & 0x3f) | 0x80;
+    Uuid::from_bytes(digest)
+}
+
+fn md5_digest(input: &[u8]) -> [u8; 16] {
+    const S: [u32; 64] = [
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
+        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
+        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+    ];
+    const K: [u32; 64] = [
+        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613,
+        0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193,
+        0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d,
+        0x02441453, 0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed,
+        0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122,
+        0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa,
+        0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244,
+        0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+        0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb,
+        0xeb86d391,
+    ];
+
+    let bit_len = (input.len() as u64).wrapping_mul(8);
+    let mut msg = input.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_le_bytes());
+
+    let mut a0: u32 = 0x67452301;
+    let mut b0: u32 = 0xefcdab89;
+    let mut c0: u32 = 0x98badcfe;
+    let mut d0: u32 = 0x10325476;
+
+    for chunk in msg.chunks_exact(64) {
+        let mut m = [0u32; 16];
+        for (i, word) in m.iter_mut().enumerate() {
+            let offset = i * 4;
+            *word = u32::from_le_bytes([
+                chunk[offset],
+                chunk[offset + 1],
+                chunk[offset + 2],
+                chunk[offset + 3],
+            ]);
+        }
+
+        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
+        for i in 0..64 {
+            let (f, g) = match i {
+                0..=15 => ((b & c) | ((!b) & d), i),
+                16..=31 => ((d & b) | ((!d) & c), (5 * i + 1) % 16),
+                32..=47 => (b ^ c ^ d, (3 * i + 5) % 16),
+                _ => (c ^ (b | (!d)), (7 * i) % 16),
+            };
+            let temp = d;
+            d = c;
+            c = b;
+            let sum = a.wrapping_add(f).wrapping_add(K[i]).wrapping_add(m[g]);
+            b = b.wrapping_add(sum.rotate_left(S[i]));
+            a = temp;
+        }
+
+        a0 = a0.wrapping_add(a);
+        b0 = b0.wrapping_add(b);
+        c0 = c0.wrapping_add(c);
+        d0 = d0.wrapping_add(d);
+    }
+
+    let mut out = [0u8; 16];
+    out[0..4].copy_from_slice(&a0.to_le_bytes());
+    out[4..8].copy_from_slice(&b0.to_le_bytes());
+    out[8..12].copy_from_slice(&c0.to_le_bytes());
+    out[12..16].copy_from_slice(&d0.to_le_bytes());
+    out
 }

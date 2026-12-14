@@ -6,6 +6,7 @@ import { useThemeStore } from "../../store/useThemeStore";
 import { useMinecraftAuthStore } from "../../store/minecraft-auth-store";
 import { useWelcomeStore } from "../../store/welcome-store";
 import { useAddMinecraftAccount } from "../../hooks/useAddMinecraftAccount";
+import { OfflineAccountForm } from "../account/OfflineAccountForm";
 
 /** Selling points on the hero half. Icons come from the offline bundle. */
 const HIGHLIGHTS = [
@@ -223,6 +224,14 @@ export function WelcomeScreen() {
               label={t("welcome.panel.cta")}
               loadingLabel={t("welcome.panel.cta_loading")}
             />
+
+            <div className="mt-4 pt-4 border-t border-white/[0.08]">
+              <OfflineAccountForm
+                compact
+                submitLabel="Play Offline"
+                placeholder="Or enter offline username..."
+              />
+            </div>
 
             <button
               onClick={skip}

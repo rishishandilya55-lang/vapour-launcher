@@ -15,6 +15,10 @@ import { SettingsSearchContext } from ".././ui/settings/SettingsSearchContext";
 import { openLauncherDirectory } from "../../services/tauri-service";
 import { DebugSection, getDebugTabs } from "./DebugSection";
 import { GeneralTab } from "./settings/GeneralTab";
+import { MinecraftTab } from "./settings/MinecraftTab";
+import { JavaTab } from "./settings/JavaTab";
+import { MemoryTab } from "./settings/MemoryTab";
+import { DownloadsTab } from "./settings/DownloadsTab";
 import { AppearanceTab } from "./settings/AppearanceTab";
 import { AdvancedTab } from "./settings/AdvancedTab";
 import { LegalTab } from "./settings/LegalTab";
@@ -28,11 +32,26 @@ import { useClipSettingsSync } from "../../hooks/useClipSettingsSync";
 import { applyClipSettings } from "../../services/clip-service";
 import { isMacOS, supportsClips } from "../../utils/platform";
 
-type SettingsTabId = "general" | "appearance" | "clips" | "ads" | "advanced" | "legal" | "debug";
+type SettingsTabId =
+  | "general"
+  | "minecraft"
+  | "java"
+  | "memory"
+  | "appearance"
+  | "downloads"
+  | "clips"
+  | "ads"
+  | "advanced"
+  | "legal"
+  | "debug";
 
 const SETTINGS_TAB_IDS: SettingsTabId[] = [
   "general",
+  "minecraft",
+  "java",
+  "memory",
   "appearance",
+  "downloads",
   "clips",
   "ads",
   "advanced",
@@ -49,7 +68,14 @@ const applyChangedClips = async (before: LauncherConfig | null, saved: LauncherC
   }
 };
 
-const MOBILE_SETTINGS_TABS: SettingsTabId[] = ["general", "appearance", "legal"];
+const MOBILE_SETTINGS_TABS: SettingsTabId[] = [
+  "general",
+  "minecraft",
+  "memory",
+  "appearance",
+  "downloads",
+  "legal",
+];
 
 export function SettingsTab({ onClose }: SettingsTabProps) {
   const { t } = useTranslation();
@@ -88,6 +114,19 @@ export function SettingsTab({ onClose }: SettingsTabProps) {
       { id: "behaviour", label: t("settings.sections.behaviour") },
       { id: "interface", label: t("settings.sections.interface") },
     ],
+    minecraft: [
+      { id: "game-version", label: "Game Version" },
+      { id: "game-behaviour", label: "Behaviour" },
+    ],
+    java: [
+      { id: "java-runtime", label: "Java Runtime" },
+      { id: "jvm-args", label: "JVM Arguments" },
+    ],
+    memory: [{ id: "memory", label: "Memory" }],
+    downloads: [
+      { id: "downloads", label: "Downloads" },
+      { id: "updates", label: "Updates" },
+    ],
     appearance: [
       { id: "theme", label: t("settings.theme.title") },
       { id: "font", label: t("settings.font.title") },
@@ -122,7 +161,11 @@ export function SettingsTab({ onClose }: SettingsTabProps) {
     children?: { id: string; label: string }[];
   }[] = [
     { id: "general", label: t("settings.tabs.general"), icon: "solar:settings-bold", children: sectionDefs.general },
+    { id: "minecraft", label: "Minecraft", icon: "solar:gamepad-bold", children: sectionDefs.minecraft },
+    { id: "java", label: "Java", icon: "solar:cup-hot-bold", children: sectionDefs.java },
+    { id: "memory", label: "Memory", icon: "solar:cpu-bolt-bold", children: sectionDefs.memory },
     { id: "appearance", label: t("settings.tabs.appearance"), icon: "solar:palette-bold", children: sectionDefs.appearance },
+    { id: "downloads", label: "Downloads", icon: "solar:download-minimalistic-bold", children: sectionDefs.downloads },
     ...(supportsClips()
       ? [{ id: "clips" as const, label: t("settings.tabs.clips"), icon: "solar:videocamera-record-bold", children: sectionDefs.clips }]
       : []),
@@ -347,7 +390,11 @@ export function SettingsTab({ onClose }: SettingsTabProps) {
 
     const bodyOf: Partial<Record<SettingsTabId, ReactNode>> = {
       general: <GeneralTab />,
+      minecraft: <MinecraftTab />,
+      java: <JavaTab />,
+      memory: <MemoryTab />,
       appearance: <AppearanceTab />,
+      downloads: <DownloadsTab />,
       clips: <ClipsTab />,
       ads: <AdsTab />,
       advanced: <AdvancedTab />,

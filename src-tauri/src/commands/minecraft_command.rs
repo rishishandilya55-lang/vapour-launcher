@@ -257,7 +257,18 @@ pub async fn apply_skin_from_base64(
         ))));
     }
 
-    let (uuid, access_token) = active_skin_credentials().await?;
+    let account = State::get()
+        .await?
+        .minecraft_account_manager_v2
+        .get_active_account()
+        .await?
+        .ok_or_else(|| CommandError::from(AppError::NoCredentialsError))?;
+    if account.is_offline() {
+        return Err(CommandError::from(AppError::AccountError(
+            "Changing skins online requires a Microsoft account.".to_string(),
+        )));
+    }
+    let (uuid, access_token) = (account.id.to_string(), account.access_token);
 
     // Create a new API service instance
     let api_service = MinecraftApiService::new();

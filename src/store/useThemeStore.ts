@@ -14,6 +14,14 @@ export type AccentColor = {
 };
 
 export const ACCENT_COLORS: Record<string, AccentColor> = {
+  vapourBlue: {
+    name: "Vapour Blue",
+    value: "#3E8BFF",
+    hoverValue: "#5A9DFF",
+    shadowValue: "rgba(62, 139, 255, 0.45)",
+    light: "#8FB8FF",
+    dark: "#1F5FD0",
+  },
   monochrome: {
     name: "Monochrome",
     value: "#E4E4E7",
@@ -391,7 +399,11 @@ export const useThemeStore = create<ThemeState>()(
         const hexToRgb = (hex: string) => {
           const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
           return result
-            ? `${Number.parseInt(result[1], 16)}, ${Number.parseInt(result[2], 16)}, ${Number.parseInt(result[3], 16)}`
+            ? {
+                r: Number.parseInt(result[1], 16),
+                g: Number.parseInt(result[2], 16),
+                b: Number.parseInt(result[3], 16),
+              }
             : null;
         };
 
@@ -416,9 +428,17 @@ export const useThemeStore = create<ThemeState>()(
           accentColor.dark,
         );
 
-        const rgbValue = hexToRgb(accentColor.value);
-        if (rgbValue) {
-          document.documentElement.style.setProperty("--accent-rgb", rgbValue);
+        const rgb = hexToRgb(accentColor.value);
+        if (rgb) {
+          document.documentElement.style.setProperty(
+            "--accent-rgb",
+            `${rgb.r}, ${rgb.g}, ${rgb.b}`,
+          );
+          const luminance = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
+          document.documentElement.style.setProperty(
+            "--accent-contrast",
+            luminance > 0.62 ? "#090A0D" : "#FFFFFF",
+          );
         }
       },      applyBorderRadiusToDOM: () => {
         const { borderRadius } = get();
