@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { RailPanel } from "../ads/AdRail";
 import { Virtuoso } from "react-virtuoso";
 import type { Profile } from "../../types/profile";
 import { useProfileStore } from "../../store/profile-store";
@@ -46,7 +45,7 @@ export function ProfilesTabV2() {
   const { requestDelete, deleteDialog } = useDeleteProfile();
   const { openModal: openWizard } = useProfileWizardStore();
   const { isPinned, pinnedProfileIds } = usePinnedProfilesStore();
-  
+
   // Persistent filters from theme store
   const {
     profilesTabActiveGroup,
@@ -59,12 +58,12 @@ export function ProfilesTabV2() {
     toggleProfilesTabVersionFilter,
     setProfilesTabLayoutMode,
   } = useThemeStore();
-  
+
   useEffect(() => { setDiscordState("Managing Profiles"); }, []);
 
   // Local non-persistent state
   const [searchQuery, setSearchQuery] = useState("");
-  
+
   // Use persistent values instead of local state
   const activeGroup = profilesTabActiveGroup;
   const sortBy = profilesTabSortBy;
@@ -86,7 +85,7 @@ export function ProfilesTabV2() {
       },
     },
   ];
-  
+
   // Get unique profile groups dynamically (normalized to lowercase)
   const getUniqueProfileGroups = () => {
     const uniqueGroups = new Set<string>();
@@ -99,11 +98,17 @@ export function ProfilesTabV2() {
     return Array.from(uniqueGroups).sort();
   };
 
-  // Helper function to check if a group belongs to NRC
-  const isNrcGroup = (groupName: string | null): boolean => {
+  // Matches Vapour Client's built-in group as well as legacy NRC group names.
+  const isOfficialGroup = (groupName: string | null): boolean => {
     if (!groupName) return false;
     const normalized = groupName.toLowerCase();
-    return normalized === "nrc" || normalized === "noriskclient" || normalized === "norisk client";
+    return (
+      normalized === "vapour" ||
+      normalized === "vapour client" ||
+      normalized === "nrc" ||
+      normalized === "noriskclient" ||
+      normalized === "norisk client"
+    );
   };
 
   // Reduce a full game version to its major bucket, e.g. "1.21.10" -> "1.21", "26.1.2" -> "26.1"
@@ -116,7 +121,7 @@ export function ProfilesTabV2() {
   // Whether a profile belongs to the currently active group tab.
   const profileMatchesActiveGroup = (profile: Profile): boolean =>
     activeGroup === "all" ||
-    (activeGroup === "nrc" && isNrcGroup(profile.group)) ||
+    ((activeGroup === "vapour" || activeGroup === "nrc") && isOfficialGroup(profile.group)) ||
     (activeGroup === "server" && profile.group === "SERVER") ||
     (activeGroup === "modpacks" && profile.group === "MODPACKS") ||
     (!!profile.group && profile.group.toLowerCase() === activeGroup);
@@ -136,12 +141,12 @@ export function ProfilesTabV2() {
   // Calculate group counts based on current search/filter
   const getFilteredCountForGroup = (groupId: string) => {
     if (groupId === "all") return profiles.length;
-    
+
     // Handle default groups
-    if (groupId === "nrc") return profiles.filter(p => isNrcGroup(p.group)).length;
+    if (groupId === "vapour" || groupId === "nrc") return profiles.filter(p => isOfficialGroup(p.group)).length;
     if (groupId === "server") return profiles.filter(p => p.group === "SERVER").length;
     if (groupId === "modpacks") return profiles.filter(p => p.group === "MODPACKS").length;
-    
+
     // Handle dynamic groups (groupId is normalized lowercase, compare with profile.group in lowercase)
     return profiles.filter(p => p.group && p.group.toLowerCase() === groupId).length;
   };
@@ -150,7 +155,7 @@ export function ProfilesTabV2() {
   const createGroups = (): GroupTab[] => {
     const defaultGroups: GroupTab[] = [
       { id: "all", name: "All", icon: "solar:widget-bold", count: getFilteredCountForGroup("all") },
-      { id: "nrc", name: "NRC", icon: "solar:bolt-bold", count: getFilteredCountForGroup("nrc") },
+      { id: "vapour", name: "VAPOUR", icon: "solar:bolt-bold", count: getFilteredCountForGroup("vapour") },
       { id: "server", name: "SERVER", icon: "solar:server-bold", count: getFilteredCountForGroup("server") },
       { id: "modpacks", name: "MODPACKS", icon: "solar:box-bold", count: getFilteredCountForGroup("modpacks") },
     ];
@@ -158,9 +163,9 @@ export function ProfilesTabV2() {
     // Get unique profile groups and convert to GroupTab format
     const uniqueGroups = getUniqueProfileGroups();
     const dynamicGroups: GroupTab[] = uniqueGroups
-      .filter(group => 
+      .filter(group =>
         !["server", "modpacks"].includes(group) && // Exclude SERVER and MODPACKS (already normalized)
-        !isNrcGroup(group) // Exclude all NRC variations
+        !isOfficialGroup(group) // Exclude Vapour/legacy NRC variations
       )
       .map(group => ({
         id: group, // group is already lowercase from getUniqueProfileGroups
@@ -168,10 +173,19 @@ export function ProfilesTabV2() {
         count: getFilteredCountForGroup(group), // Use the updated function
       }));
 
-    return [...defaultGroups, ...dynamicGroups];
+    return [...defaultGroups, ...dynamicGroups].filter(
+      (g) => g.id === "all" || g.count > 0
+    );
   };
 
   const groups = createGroups();
+
+  // Prevent persisted empty/legacy group filters from hiding existing profiles.
+  useEffect(() => {
+    if (profiles.length > 0 && activeGroup !== "all" && getFilteredCountForGroup(activeGroup) === 0) {
+      setProfilesTabActiveGroup("all");
+    }
+  }, [profiles.length, activeGroup, setProfilesTabActiveGroup]);
 
   useEffect(() => {
     fetchProfiles();
@@ -317,21 +331,9 @@ export function ProfilesTabV2() {
   }
 
   return (
-    <div className="h-full flex flex-col overflow-hidden p-4 relative">
-      <RailPanel>
-        <h2 className="font-smallcaps text-base text-white/70 mb-2">{t('profiles.groups_title')}</h2>
-        <GroupTabs
-          vertical
-          className="flex-1 min-h-0 overflow-y-auto no-scrollbar"
-          groups={groups}
-          activeGroup={activeGroup}
-          onGroupChange={setProfilesTabActiveGroup}
-          showAddButton={false}
-        />
-      </RailPanel>
-
+    <div className="flex-1 min-h-0 h-full flex flex-col overflow-hidden p-4 relative">
       {/* Search & Filter Header */}
-      <div className="mb-6 pb-4 border-b border-white/10">
+      <div className="mb-4 pb-4 border-b border-white/10">
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2 flex-1">
             <SearchWithFilters
@@ -359,8 +361,8 @@ export function ProfilesTabV2() {
               }
             />
 
-                         {/* Layout Toggle Button - Right next to SearchWithFilters */}
-                         <button
+            {/* Layout Toggle Button - Right next to SearchWithFilters */}
+            <button
               onClick={() => {
                 const nextMode = layoutMode === "list" ? "grid" : layoutMode === "grid" ? "compact" : "list";
                 setProfilesTabLayoutMode(nextMode);
@@ -370,8 +372,8 @@ export function ProfilesTabV2() {
                 layoutMode === "list"
                   ? t('profiles.layout.switchToGrid')
                   : layoutMode === "grid"
-                  ? t('profiles.layout.switchToCompact')
-                  : t('profiles.layout.switchToList')
+                    ? t('profiles.layout.switchToCompact')
+                    : t('profiles.layout.switchToList')
               }
             >
               <div className="w-4 h-8 flex items-center justify-center">
@@ -382,9 +384,20 @@ export function ProfilesTabV2() {
               </div>
             </button>
           </div>
-          
+
           <ActionButtons actions={actionButtons} />
         </div>
+
+        {groups.length > 1 && (
+          <div className="mt-3">
+            <GroupTabs
+              groups={groups}
+              activeGroup={activeGroup === "nrc" ? "vapour" : activeGroup}
+              onGroupChange={setProfilesTabActiveGroup}
+              showAddButton={false}
+            />
+          </div>
+        )}
       </div>
 
       {/* Virtualized profile list. Version-divider headers appear only while a version filter is active. */}

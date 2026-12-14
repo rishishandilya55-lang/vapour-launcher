@@ -1,9 +1,13 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { Icon } from "@iconify/react";
 import { VerticalNavbar, type NavItem } from "../navigation/VerticalNavbar";
 import { UserProfileBar } from "../header/UserProfileBar";
 import { NavigationHistory } from "../ui/NavigationHistory";
 import { WindowControls } from "../ui/WindowControls";
 import { LauncherBackdrop, useLauncherSurface } from "./LauncherBackdrop";
+import { useSnowEffectStore } from "../../store/snow-effect-store";
+import { isWinterSeason } from "../../utils/winter-season";
+import { cn } from "../../lib/utils";
 import * as ConfigService from "../../services/launcher-config-service";
 import { ProfileWizardV2Modal } from "../modals/ProfileWizardV2Modal";
 import { ProfileSettingsModal } from "../modals/ProfileSettingsModal";
@@ -41,11 +45,11 @@ export function AppLayout({
         <HeaderBar />
 
         <main
-          className="flex-1 relative overflow-y-auto overflow-x-hidden custom-scrollbar"
+          className="flex-1 min-h-0 relative flex flex-col overflow-hidden"
           style={surfaceStyle}
         >
           <LauncherBackdrop activeTab={activeTab} showEffects={shouldShowEffects} />
-          <div className="relative z-10 min-h-full flex flex-col">
+          <div className="relative z-10 flex-1 min-h-0 h-full flex flex-col">
             {children}
           </div>
         </main>
@@ -61,6 +65,9 @@ export function AppLayout({
 
 function HeaderBar() {
   const [appVersion, setAppVersion] = useState<string>("0.6.32");
+  const winterSeason = isWinterSeason();
+  const isWinterEnabled = useSnowEffectStore((s) => s.isEnabled);
+  const toggleWinterMode = useSnowEffectStore((s) => s.toggleSnowEffect);
 
   useEffect(() => {
     let mounted = true;
@@ -114,6 +121,35 @@ function HeaderBar() {
       </div>
 
       <div className="flex items-center gap-3">
+        {winterSeason && (
+          <button
+            type="button"
+            onClick={toggleWinterMode}
+            title={
+              isWinterEnabled
+                ? "Winter Mode: On (Snowfall & Holiday vibe · available until Feb 1)"
+                : "Winter Mode: Off (Click to enable · available until Feb 1)"
+            }
+            className={cn(
+              "hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors",
+              isWinterEnabled
+                ? "bg-sky-400/15 border-sky-300/40 text-sky-100 hover:bg-sky-400/25"
+                : "bg-white/[0.04] border-white/10 text-zinc-400 hover:text-zinc-200 hover:border-white/25",
+            )}
+          >
+            <Icon
+              icon="solar:snowflake-bold"
+              className={cn(
+                "w-3.5 h-3.5",
+                isWinterEnabled ? "text-sky-300" : "text-zinc-500",
+              )}
+            />
+            <span>Winter</span>
+            {isWinterEnabled && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]" />
+            )}
+          </button>
+        )}
         <UserProfileBar />
         <WindowControls className="ml-1" />
       </div>

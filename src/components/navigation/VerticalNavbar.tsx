@@ -58,7 +58,7 @@ export function VerticalNavbar({
             className="group relative w-11 h-11 rounded-lg flex items-center justify-center transition-all duration-150 hover:scale-105 active:scale-95 bg-[rgba(var(--accent-rgb),0.08)] border border-[rgba(var(--accent-rgb),0.24)] hover:border-[rgba(var(--accent-rgb),0.55)]"
           >
             <img
-              src="/vapour-logo.svg"
+              src="/vapour-logo.png"
               alt="Vapour Client"
               className="w-7 h-7 object-contain"
             />

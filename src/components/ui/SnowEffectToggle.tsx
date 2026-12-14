@@ -1,6 +1,7 @@
 import { Icon } from "@iconify/react";
 import { ToggleSwitch } from "./ToggleSwitch";
 import { useSnowEffectStore } from "../../store/snow-effect-store";
+import { isWinterSeason } from "../../utils/winter-season";
 import { SimpleTooltip } from "./Tooltip";
 import { cn } from "../../lib/utils";
 import { useTranslation } from "react-i18next";
@@ -22,23 +23,26 @@ export function SnowEffectToggle({
 }: SnowEffectToggleProps) {
   const { t } = useTranslation();
   const { isEnabled, toggleSnowEffect } = useSnowEffectStore();
+  const winterAvailable = isWinterSeason();
+  const effectiveDisabled = disabled || !winterAvailable;
+  const effectiveEnabled = winterAvailable && isEnabled;
 
   if (variant === "compact") {
     return (
-      <SimpleTooltip content={isEnabled ? t("snow_effect.on") : t("snow_effect.off")}>
+      <SimpleTooltip content={effectiveEnabled ? t("snow_effect.on") : t("snow_effect.off")}>
         <div className={cn("flex items-center gap-2", className)}>
           <Icon
             icon="solar:snowflake-bold"
             className={cn(
               "text-white/70 transition-colors",
-              isEnabled && "text-white",
+              effectiveEnabled && "text-sky-300",
               size === "sm" ? "w-4 h-4" : size === "md" ? "w-5 h-5" : "w-6 h-6"
             )}
           />
           <ToggleSwitch
-            checked={isEnabled}
+            checked={effectiveEnabled}
             onChange={toggleSnowEffect}
-            disabled={disabled}
+            disabled={effectiveDisabled}
             size={size}
           />
         </div>
@@ -54,9 +58,9 @@ export function SnowEffectToggle({
         </span>
       )}
       <ToggleSwitch
-        checked={isEnabled}
+        checked={effectiveEnabled}
         onChange={toggleSnowEffect}
-        disabled={disabled}
+        disabled={effectiveDisabled}
         size={size}
       />
     </div>

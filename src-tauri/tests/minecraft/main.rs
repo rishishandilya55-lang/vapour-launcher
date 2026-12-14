@@ -1,5 +1,6 @@
 mod cape_browse;
 mod cosmetic_pack_api;
+mod fabric_remap_cleanup;
 mod forge_patched_jar;
 mod jvm_security;
 mod launcher_news;

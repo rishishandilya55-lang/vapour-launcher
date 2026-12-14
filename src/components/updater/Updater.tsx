@@ -245,7 +245,7 @@ export default function Updater() {
           <div className="flex flex-col items-center">
             <img
               ref={logoRef}
-              src="/vapour-logo.svg"
+              src="/vapour-logo.png"
               alt="Vapour Client Logo"
               className="w-32 h-32 object-contain mb-1"
             />

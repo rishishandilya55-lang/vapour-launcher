@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { isMobile } from "../../../lib/platform";
 import { ToggleSwitch } from "../../ui/ToggleSwitch";
 import { SnowEffectToggle } from "../../ui/SnowEffectToggle";
+import { isWinterSeason } from "../../../utils/winter-season";
 import { SettingsSection } from "../../ui/settings/SettingsSection";
 import { SettingRow } from "../../ui/settings/SettingRow";
 import { ThemeSelector } from "../../ThemeSelector";
@@ -103,9 +104,11 @@ export function AppearanceTab() {
             <ToggleSwitch checked={showNavLabels} onChange={toggleNavLabels} size="md" />
           </SettingRow>
         )}
-        <SettingRow label={t("settings.background.snow")} searchKeywords={kw("settings.background.snow", "snow", "schnee", "winter")} disabled={saving}>
-          <SnowEffectToggle showLabel={false} size="md" disabled={saving} />
-        </SettingRow>
+        {isWinterSeason() && (
+          <SettingRow label={t("settings.background.snow")} searchKeywords={kw("settings.background.snow", "snow", "schnee", "winter", "christmas")} disabled={saving}>
+            <SnowEffectToggle showLabel={false} size="md" disabled={saving} />
+          </SettingRow>
+        )}
         <SettingRow label={t("settings.background.quality")} searchKeywords={kw("settings.background.quality", "quality", "qualität", "performance", "leistung", "fps")} disabled={saving}>
           <div className="flex items-center gap-3">
             <span className="text-xs text-white/60 font-minecraft">{t("settings.background.quality_low")}</span>

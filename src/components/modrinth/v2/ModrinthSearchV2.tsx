@@ -4,7 +4,8 @@ import { logInfo } from '../../../utils/logging-utils';
 import { findBestVersionForProfile, statusForNewInstall } from '../../../utils/content-status';
 import {
   buildInstallPayload,
-  fetchVersions,
+  fetchVersions,
+
   profileTargetFor,
   resolveVersionFiles,
   selectVersion,
@@ -129,6 +130,33 @@ interface UIDynamicFilterGroup {
 }
 
 
+const SEARCH_CACHE_TTL_MS = 120_000;
+const SEARCH_CACHE_MAX_ENTRIES = 60;
+const SEARCH_RESPONSE_CACHE = new Map<
+  string,
+  { data: UnifiedModSearchResponse; ts: number }
+>();
+
+function readCachedSearch(key: string): UnifiedModSearchResponse | null {
+  const entry = SEARCH_RESPONSE_CACHE.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > SEARCH_CACHE_TTL_MS) {
+    SEARCH_RESPONSE_CACHE.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function writeCachedSearch(key: string, data: UnifiedModSearchResponse) {
+  if (SEARCH_RESPONSE_CACHE.size >= SEARCH_CACHE_MAX_ENTRIES) {
+    const oldestKey = SEARCH_RESPONSE_CACHE.keys().next().value;
+    if (oldestKey !== undefined) {
+      SEARCH_RESPONSE_CACHE.delete(oldestKey);
+    }
+  }
+  SEARCH_RESPONSE_CACHE.set(key, { data, ts: Date.now() });
+}
+
 export function ModrinthSearchV2({
   profiles: initialProfiles,
   onInstallSuccess,
@@ -185,7 +213,7 @@ export function ModrinthSearchV2({
   // State to control delayed display of "No results found" message
   const [showNoResultsMessage, setShowNoResultsMessage] = useState(false);
   const noResultsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  
+
   const sortOptions: { value: UnifiedSortType; label: string; icon?: string }[] = [
     { value: UnifiedSortType.Relevance, label: t('content.search.sort.relevance'), icon: 'solar:sort-bold' },
     { value: UnifiedSortType.Downloads, label: t('content.search.sort.downloads'), icon: 'solar:download-bold' },
@@ -252,7 +280,7 @@ export function ModrinthSearchV2({
   const [internalProfiles, setInternalProfiles] = useState<Profile[]>(initialProfiles);
   const justInstalledOrToggledRef = useRef(false); // New ref to prevent re-check loops
   const searchVersionRef = useRef(0);
-  const debouncedSearchTerm = useDebounce(searchTerm, 250);
+  const debouncedSearchTerm = useDebounce(searchTerm, 120);
 
   useEffect(() => {
     setInternalProfiles(initialProfiles);
@@ -337,10 +365,10 @@ export function ModrinthSearchV2({
   const displayedGameVersions = useMemo(() => {
     let versions = gameVersionsData;
     // Inverted logic: Only filter for release if showAllGameVersionsSidebar is FALSE
-    if (!showAllGameVersionsSidebar) { 
-      versions = versions.filter(gv => gv.version_type === 'release'); 
+    if (!showAllGameVersionsSidebar) {
+      versions = versions.filter(gv => gv.version_type === 'release');
     }
-    if (gameVersionSearchTerm) { 
+    if (gameVersionSearchTerm) {
       versions = versions.filter(gv => gv.version.toLowerCase().includes(gameVersionSearchTerm.toLowerCase()));
     }
     return versions;
@@ -415,9 +443,9 @@ export function ModrinthSearchV2({
     // CurseForge API requires gameVersion when using modLoaderType filter
     // Auto-set to latest release version if loader is selected but no version specified
     if (modSource === 'CurseForge' &&
-        currentSelectedLoaders.length > 0 &&
-        !gameVersionForSearch &&
-        gameVersionsData.length > 0) {
+      currentSelectedLoaders.length > 0 &&
+      !gameVersionForSearch &&
+      gameVersionsData.length > 0) {
       const latestRelease = gameVersionsData.find(v => v.version_type === 'release');
       if (latestRelease) {
         gameVersionForSearch = latestRelease.version;
@@ -425,21 +453,40 @@ export function ModrinthSearchV2({
       }
     }
 
+    const requestOffset = newSearch ? 0 : offset;
+    const searchPayload = {
+      query: searchTerm,
+      source: modSource,
+      project_type: convertToUnifiedProjectType(projectType),
+      game_version: gameVersionForSearch,
+      mod_loaders: currentSelectedLoaders.length > 0 ? currentSelectedLoaders : undefined,
+      limit,
+      offset: requestOffset,
+      sort: sortOrder as UnifiedSortType,
+      categories: currentSelectedCategories.length > 0 ? currentSelectedCategories : undefined,
+      client_side_filter: filterClientRequired ? "required" : undefined,
+      server_side_filter: filterServerRequired ? "required" : undefined,
+    };
+    const cacheKey = JSON.stringify(searchPayload);
+    const cachedResponse = readCachedSearch(cacheKey);
+    if (cachedResponse) {
+      traceMark(traceScope, `search: cache hit (${cachedResponse.results.length} hits)`);
+      if (!isStale()) {
+        setSearchResults(prevResults =>
+          newSearch ? cachedResponse.results : [...prevResults, ...cachedResponse.results]
+        );
+        setTotalHits(cachedResponse.pagination.total_count);
+        setOffset(newSearch ? cachedResponse.results.length : requestOffset + cachedResponse.results.length);
+        setLoading(false);
+        setError(null);
+      }
+      return;
+    }
+
     try {
       traceMark(traceScope, `search: firing request (source=${modSource})`);
-      const response: UnifiedModSearchResponse = await UnifiedService.searchMods({
-        query: searchTerm,
-        source: modSource,
-        project_type: convertToUnifiedProjectType(projectType),
-        game_version: gameVersionForSearch,
-        mod_loaders: currentSelectedLoaders.length > 0 ? currentSelectedLoaders : undefined,
-        limit,
-        offset: newSearch ? 0 : offset,
-        sort: sortOrder as UnifiedSortType,
-        categories: currentSelectedCategories.length > 0 ? currentSelectedCategories : undefined,
-        client_side_filter: filterClientRequired ? "required" : undefined,
-        server_side_filter: filterServerRequired ? "required" : undefined
-      });
+      const response: UnifiedModSearchResponse = await UnifiedService.searchMods(searchPayload);
+      writeCachedSearch(cacheKey, response);
       traceMark(traceScope, `search: ${response.results.length} hits returned`);
       if (isStale()) return;
 
@@ -555,7 +602,7 @@ export function ModrinthSearchV2({
       const updatedSelectionsForCurrentType = wasPreviouslySelected
         ? currentSelectionsForActiveType.filter(c => c !== categoryName)
         : [...currentSelectionsForActiveType, categoryName];
-      
+
       const newGlobalSelections = { ...prevGlobalSelections, [projectType]: updatedSelectionsForCurrentType };
 
       // Synchronize with other project types
@@ -564,7 +611,7 @@ export function ModrinthSearchV2({
         if (otherPT === projectType) continue; // Skip the currently active type
 
         const selectionsForOtherPT = newGlobalSelections[otherPT] || [];
-        
+
         if (wasPreviouslySelected) {
           // Category was REMOVED from the active project type
           // So, remove it from other project types as well if it was selected there
@@ -604,7 +651,7 @@ export function ModrinthSearchV2({
       const updatedSelectionsForCurrentType = wasPreviouslySelected
         ? currentSelectionsForActiveType.filter(l => l !== loaderName)
         : [...currentSelectionsForActiveType, loaderName];
-      
+
       const newGlobalSelections = { ...prevGlobalSelections, [projectType]: updatedSelectionsForCurrentType };
 
       // Synchronize with other project types
@@ -634,7 +681,7 @@ export function ModrinthSearchV2({
       return newGlobalSelections;
     });
   };
-  
+
   const loadMoreResults = () => {
     if (!loading && searchResults.length < totalHits) {
       performSearch(false);
@@ -662,7 +709,7 @@ export function ModrinthSearchV2({
     setSelectedGameVersions([]);
     setSelectedCategoriesByProjectType(prev => ({ ...prev, [projectType]: [] }));
     setSelectedLoadersByProjectType(prev => ({ ...prev, [projectType]: [] }));
-    setGameVersionSearchTerm(''); 
+    setGameVersionSearchTerm('');
     setShowAllGameVersionsSidebar(false); // Reset new state to false
     setFilterClientRequired(false); // Reset new filter
     setFilterServerRequired(false); // Reset new filter
@@ -671,7 +718,7 @@ export function ModrinthSearchV2({
   const toggleProjectVersions = async (projectId: string) => {
     if (expandedVersions[projectId] === 'loading') return;
 
-    if (expandedVersions[projectId]) { 
+    if (expandedVersions[projectId]) {
       setExpandedVersions(prev => ({ ...prev, [projectId]: null }));
       // Reset the display count when versions are hidden
       setNumDisplayedVersions(prev => {
@@ -691,7 +738,7 @@ export function ModrinthSearchV2({
         delete newState[projectId];
         return newState;
       });
-    } else { 
+    } else {
       await loadProjectVersions(projectId);
     }
   };
@@ -704,19 +751,19 @@ export function ModrinthSearchV2({
         source: modSource,
         project_id: projectId
       });
-      
+
       // Add NoRisk status to each version
       const versionsWithNoRiskStatus = response.versions.map(version => {
         const primaryFile = version.files.find(file => file.primary) || version.files[0];
         const filename = primaryFile?.filename || '';
         const noRiskStatus = getModNoRiskStatus(filename, projectId, version.id);
-        
+
         return {
           ...version,
           noRiskStatus // Add this property ('blocked' | 'warning' | null)
         };
       });
-      
+
       const sortedVersions = versionsWithNoRiskStatus.sort((a, b) => new Date(b.date_published).getTime() - new Date(a.date_published).getTime());
 
       setExpandedVersions(prev => ({ ...prev, [projectId]: sortedVersions }));
@@ -751,7 +798,7 @@ export function ModrinthSearchV2({
         delete newState[projectId];
         return newState;
       });
-       // Clear version dropdown UI state on error too
+      // Clear version dropdown UI state on error too
       setVersionDropdownUIState(prev => {
         const newState = { ...prev };
         delete newState[projectId];
@@ -759,7 +806,7 @@ export function ModrinthSearchV2({
       });
     }
   };
-  
+
   // Create a new function to check installation status for displayed versions only
   const checkDisplayedVersionsStatus = async (projectId: string, versions: UnifiedVersion[], startIndex: number, count: number, forceRefresh: string[] = []) => {
     if (installedOverride) return;
@@ -767,30 +814,30 @@ export function ModrinthSearchV2({
 
     const displayedVersions = versions.slice(startIndex, startIndex + count);
     if (displayedVersions.length === 0) return;
-    
+
     console.log(`Checking installation status for ${displayedVersions.length} displayed versions of project ${projectId}`);
-    
+
     try {
       // Create batch requests for all versions to check
       const requests: ContentCheckRequest[] = [];
-      
+
       // First request for just the project to check NoRisk pack status
       requests.push({
         project_id: projectId,
         project_type: projectType,
         request_id: `project-${projectId}`
       });
-      
+
       // Then requests for individual versions
       for (const version of displayedVersions) {
         // Skip versions we don't need to refresh
         if (installedVersions[selectedProfile.id]?.[version.id] && !forceRefresh.includes(version.id)) {
           continue;
         }
-        
+
         const primaryFile = version.files.find(file => file.primary) || version.files[0];
         if (!primaryFile) continue;
-        
+
         requests.push({
           project_id: projectId,
           version_id: version.id,
@@ -803,23 +850,23 @@ export function ModrinthSearchV2({
           request_id: version.id // Use version.id as request_id for mapping
         });
       }
-      
+
       if (requests.length === 0) return;
-      
+
       // Make the batch API call
       const batchResults = await ProfileService.batchCheckContentInstalled({
         profile_id: selectedProfile.id,
         requests
       });
-      
+
       // Debug the entire response
       console.log("Batch check results:", batchResults);
-      
+
       // Process the results
-      const newInstalledState: Record<string, ContentInstallStatus | null> = 
+      const newInstalledState: Record<string, ContentInstallStatus | null> =
         installedVersions[selectedProfile.id] || {};
       let projectInNoRiskStatus: ContentInstallStatus | null = null;
-      
+
       batchResults.results.forEach(result => {
         if (result.request_id === `project-${projectId}`) {
           // This is the project-level check for NoRisk pack
@@ -829,38 +876,38 @@ export function ModrinthSearchV2({
           newInstalledState[result.request_id] = {
             ...result.status,
             // If project is in NoRisk pack, set is_included_in_norisk_pack based on version match
-            is_included_in_norisk_pack: 
+            is_included_in_norisk_pack:
               projectInNoRiskStatus?.is_included_in_norisk_pack && result.status.is_specific_version_in_pack
           };
         }
       });
-      
+
       // For versions we skipped (already in cache), keep them in the state
       for (const version of displayedVersions) {
         if (!newInstalledState[version.id] && installedVersions[selectedProfile.id]?.[version.id]) {
           newInstalledState[version.id] = installedVersions[selectedProfile.id][version.id];
         }
       }
-      
+
       if (Object.keys(newInstalledState).length > 0) {
         setInstalledVersions(prev => {
           const newState = { ...prev };
           if (!newState[selectedProfile.id]) {
             newState[selectedProfile.id] = {};
           }
-          
+
           // Merge the newInstalledState into the profile's versions
-          newState[selectedProfile.id] = { 
+          newState[selectedProfile.id] = {
             ...newState[selectedProfile.id],
-            ...newInstalledState 
+            ...newInstalledState
           };
-          
+
           return newState;
         });
       }
     } catch (error) {
       console.error(`Failed to batch check versions for project ${projectId}:`, error);
-      
+
       // Fallback to original method if batch fails
       try {
         const projectInNoRiskStatus = await ProfileService.isContentInstalled({
@@ -876,9 +923,9 @@ export function ModrinthSearchV2({
             // Skip versions we don't need to refresh
             if (installedVersions[selectedProfile.id]?.[version.id] && !forceRefresh.includes(version.id)) {
               newInstalledState[version.id] = installedVersions[selectedProfile.id][version.id];
-              continue; 
+              continue;
             }
-            
+
             const primaryFile = version.files.find(file => file.primary) || version.files[0];
             if (!primaryFile) {
               newInstalledState[version.id] = {
@@ -891,7 +938,7 @@ export function ModrinthSearchV2({
               };
               continue;
             }
-            
+
             const statusFromService = await ProfileService.isContentInstalled({
               profile_id: selectedProfile.id,
               project_id: projectId,
@@ -899,11 +946,11 @@ export function ModrinthSearchV2({
               file_hash_sha1: primaryFile.hashes?.sha1,
               project_type: projectType,
               game_version: version.game_versions[0],
-              loader: version.loaders[0], 
+              loader: version.loaders[0],
               pack_version_number: version.version_number,
               file_name: primaryFile.filename
             });
-            
+
             newInstalledState[version.id] = {
               is_installed: statusFromService.is_installed,
               is_included_in_norisk_pack: projectInNoRiskStatus.is_included_in_norisk_pack && statusFromService.is_specific_version_in_pack,
@@ -931,13 +978,13 @@ export function ModrinthSearchV2({
             if (!newState[selectedProfile.id]) {
               newState[selectedProfile.id] = {};
             }
-            
+
             // Merge the newInstalledState into the profile's versions
-            newState[selectedProfile.id] = { 
+            newState[selectedProfile.id] = {
               ...newState[selectedProfile.id],
-              ...newInstalledState 
+              ...newInstalledState
             };
-            
+
             return newState;
           });
         }
@@ -957,33 +1004,33 @@ export function ModrinthSearchV2({
       }
     }));
   };
-  
+
   // Modified useEffect for version display - now checks status when versions are displayed
   useEffect(() => {
     // For each expanded project with a display count, check status of visible versions
     Object.entries(expandedVersions).forEach(([projectId, versions]) => {
       if (Array.isArray(versions) && versions.length > 0 && selectedProfile) {
         const displayCount = numDisplayedVersions[projectId] || initialDisplayCount;
-        
+
         // Get filtered versions
         const filteredVersions = getFilteredVersions(projectId, versions);
-        
+
         // Check status only for versions that will be displayed
         checkDisplayedVersionsStatus(projectId, filteredVersions, 0, displayCount);
       }
     });
   }, [expandedVersions, numDisplayedVersions, selectedProfile, versionFilters]);
-  
+
   // Modify loadMoreProjectVersions to check installation status for newly displayed versions
   const loadMoreProjectVersions = (projectId: string) => {
     const currentDisplayCount = numDisplayedVersions[projectId] || initialDisplayCount;
     const newDisplayCount = currentDisplayCount + loadMoreIncrement;
-    
+
     setNumDisplayedVersions(prev => ({
       ...prev,
       [projectId]: newDisplayCount,
     }));
-    
+
     // Check status for newly visible versions
     const versions = expandedVersions[projectId];
     if (Array.isArray(versions) && selectedProfile) {
@@ -995,31 +1042,31 @@ export function ModrinthSearchV2({
   // Filter function for versions
   const getFilteredVersions = (projectId: string, versions: UnifiedVersion[]) => {
     if (!versionFilters[projectId]) return versions;
-    
+
     const filters = versionFilters[projectId];
-    
+
     return versions.filter(version => {
       // Filter by version type
       if (filters.versionType !== 'all' && version.release_type !== filters.versionType) {
         return false;
       }
-      
+
       // Filter by game versions (if any selected)
       if (filters.gameVersions.length > 0) {
-        const hasMatchingGameVersion = version.game_versions.some(gv => 
+        const hasMatchingGameVersion = version.game_versions.some(gv =>
           filters.gameVersions.includes(gv)
         );
         if (!hasMatchingGameVersion) return false;
       }
-      
+
       // Filter by loaders (if any selected)
       if (filters.loaders.length > 0) {
-        const hasMatchingLoader = version.loaders.some(loader => 
+        const hasMatchingLoader = version.loaders.some(loader =>
           filters.loaders.includes(loader)
         );
         if (!hasMatchingLoader) return false;
       }
-      
+
       return true;
     });
   };
@@ -1060,7 +1107,8 @@ export function ModrinthSearchV2({
           setUninstalling({});
         }}
         installingProfiles={installing}
-        uninstallingProfiles={uninstalling}
+        uninstallingProfiles={uninstalling}
+
       />,
       1200 // Higher z-index to ensure it's on top
     );
@@ -1103,7 +1151,8 @@ export function ModrinthSearchV2({
             setUninstalling({});
           }}
           installingProfiles={installing}
-          uninstallingProfiles={uninstalling}
+          uninstallingProfiles={uninstalling}
+
         />,
         1200
       );
@@ -1147,7 +1196,7 @@ export function ModrinthSearchV2({
         setInstalling(prev => ({ ...prev, [profileId]: false }));
         return;
       }
-      
+
       // Special handling for modpacks: should not reach here if mapUnifiedProjectTypeToNrContentType works correctly
       if (targetProject.project_type === 'modpack') {
         toast.error(t('content.install.modpack_as_profile'));
@@ -1191,7 +1240,7 @@ export function ModrinthSearchV2({
       }
 
       setInstallStatus(prev => ({ ...prev, [profileId]: true }));
-      
+
       setInstalledProjects(prev => ({
         ...prev,
         [targetProject.project_id]: statusForNewInstall(prev[targetProject.project_id])
@@ -1217,7 +1266,7 @@ export function ModrinthSearchV2({
       if (onInstallSuccess) {
         onInstallSuccess();
       }
-      
+
     } catch (error) {
       toast.error(t('content.install.failed', { error: parseErrorMessage(error) }));
       console.error("Install error in installToProfile:", error);
@@ -1365,7 +1414,7 @@ export function ModrinthSearchV2({
       if (selectedProfile.game_version) {
         setSelectedGameVersions([selectedProfile.game_version]);
       }
-      
+
       // Set loader filter from profile - only for project types that use loaders
       if (selectedProfile.loader && ['mod', 'modpack'].includes(projectType)) {
         setSelectedLoadersByProjectType(prev => ({
@@ -1447,7 +1496,8 @@ export function ModrinthSearchV2({
           hideModal(modalId);
           setCurrentQuickInstallProject(null);
         }}
-        installingProfiles={installing}
+        installingProfiles={installing}
+
       />,
       1200 // Higher z-index to ensure it's on top
     );
@@ -1525,9 +1575,9 @@ export function ModrinthSearchV2({
         loaders: bestVersion.loaders,
         game_versions: bestVersion.game_versions,
         source: project.source,
-        };
+      };
 
-        await installContentToTarget(payload, installTarget);
+      await installContentToTarget(payload, installTarget);
 
       // Update installation status
       setInstalledProjects(prev => ({
@@ -1597,7 +1647,8 @@ export function ModrinthSearchV2({
             setCurrentQuickInstallProject(null);
           }}
           installingProfiles={installing}
-          uninstallingProfiles={uninstalling}
+          uninstallingProfiles={uninstalling}
+
         />,
         1200
       );
@@ -1669,9 +1720,9 @@ export function ModrinthSearchV2({
         loaders: bestVersion.loaders,
         game_versions: bestVersion.game_versions,
         source: project.source,
-        };
+      };
 
-        await installContentToTarget(payload, installTarget);
+      await installContentToTarget(payload, installTarget);
 
       // Check for Iris shader mod if a shader pack was installed
       if (project.project_type === 'shader') {
@@ -1765,9 +1816,9 @@ export function ModrinthSearchV2({
       }
 
       if (quickInstallProject.project_type === 'modpack') {
-          toast.error(t('content.install.modpack_as_profile'));
-          setInstalling(prev => ({ ...prev, [profileId]: false }));
-          return;
+        toast.error(t('content.install.modpack_as_profile'));
+        setInstalling(prev => ({ ...prev, [profileId]: false }));
+        return;
       }
 
       const payload: InstallContentPayload = {
@@ -1806,7 +1857,7 @@ export function ModrinthSearchV2({
       }
 
       setInstallStatus(prev => ({ ...prev, [profileId]: true }));
-      
+
       // Update installedProjects state only if this profile is the currently selected one in the main view
       if (selectedProfile && selectedProfile.id === profileId) {
         setInstalledProjects(prev => ({
@@ -1814,26 +1865,26 @@ export function ModrinthSearchV2({
           [quickInstallProject.project_id]: statusForNewInstall(prev[quickInstallProject.project_id])
         }));
       }
-      
+
       // Update installedVersions state for the specific profileId
       setInstalledVersions(prev => {
         const newState = { ...prev };
         if (!newState[profileId]) { // Use profileId
           newState[profileId] = {};   // Use profileId
         }
-        
+
         newState[profileId][bestVersion.id] = statusForNewInstall( // Use profileId
           newState[profileId][bestVersion.id] // Use profileId
         );
-        
+
         return newState;
       });
 
-      justInstalledOrToggledRef.current = true; 
+      justInstalledOrToggledRef.current = true;
       if (onInstallSuccess) {
         onInstallSuccess();
       }
-      
+
     } catch (error) {
       toast.error(t('content.install.failed', { error: parseErrorMessage(error) }));
       console.error("Install error in quickInstallToProfile:", error);
@@ -1842,158 +1893,97 @@ export function ModrinthSearchV2({
     }
   };
 
-  // Check installation status for all displayed projects when profile changes
-  useEffect(() => {
-    const checkInstallationStatus = async () => {
-      if (installedOverride) return;
-      if (!selectedProfile || !searchResults.length) {
-        setInstalledProjects({});
-        return;
-      }
-      if (justInstalledOrToggledRef.current) { // Check flag
-        justInstalledOrToggledRef.current = false; // Reset flag
-        return;
-      }
+  // Deduplicated batch install-status check per (profileId, projectType).
+  const installCheckStateRef = useRef<{
+    scopeKey: string;
+    checkedIds: Set<string>;
+    inFlightIds: Set<string>;
+  }>({
+    scopeKey: '',
+    checkedIds: new Set(),
+    inFlightIds: new Set(),
+  });
 
-      // Create batch request for all projects
-      const requests: ContentCheckRequest[] = searchResults.map(project => ({
-        project_id: project.project_id,
-        project_type: project.project_type,
-        request_id: project.project_id // Use project_id as request_id for mapping
-      }));
-
-      try {
-        traceMark(traceScope, `install-check: batch of ${requests.length}`);
-        // Use batch check instead of individual checks
-        const batchResults = await ProfileService.batchCheckContentInstalled({
-          profile_id: selectedProfile.id,
-          requests
-        });
-        traceMark(traceScope, 'install-check: done');
-
-        // Process results into the same state format
-        const newInstalledState: Record<string, ContentInstallStatus | null> = {};
-
-        batchResults.results.forEach(result => {
-          if (result.request_id) {
-            newInstalledState[result.request_id] = result.status;
-          }
-        });
-
-        setInstalledProjects(newInstalledState);
-      } catch (error) {
-        console.error('Failed to batch check installation status:', error);
-        
-        // Fallback to individual checks if batch fails
-        const newInstalledState: Record<string, ContentInstallStatus | null> = {};
-        for (const project of searchResults) {
-          try {
-            const status = await ProfileService.isContentInstalled({
-              profile_id: selectedProfile.id,
-              project_id: project.project_id,
-              project_type: project.project_type
-            });
-            newInstalledState[project.project_id] = status;
-          } catch (error) {
-            console.error(`Failed to check status for ${project.title}:`, error);
-            newInstalledState[project.project_id] = { ...defaultErrorContentStatus };
-          }
-        }
-        setInstalledProjects(newInstalledState);
-      }
-    };
-
-    checkInstallationStatus();
-  }, [selectedProfile, searchResults]);
-
-  // Check installation status when loading more results
-  useEffect(() => {
-    const checkNewResultsInstallation = async () => {
-      if (installedOverride) return;
-      if (!selectedProfile || !searchResults.length) return;
-
-      if (justInstalledOrToggledRef.current) { // Check flag
-        justInstalledOrToggledRef.current = false; // Reset flag
-        return;
-      }
-
-      // Find projects that haven't been checked yet
-      const uncheckedProjects = searchResults.filter(project => 
-        !installedProjects[project.project_id]
-      );
-
-      if (uncheckedProjects.length === 0) return;
-
-      try {
-        // Create requests for unchecked projects
-        const requests: ContentCheckRequest[] = uncheckedProjects.map(project => ({
-          project_id: project.project_id,
-          project_type: project.project_type,
-          request_id: project.project_id
-        }));
-
-        // Use batch check for unchecked projects
-        const batchResults = await ProfileService.batchCheckContentInstalled({
-          profile_id: selectedProfile.id,
-          requests
-        });
-
-        // Add results to existing state
-        const newInstalledState = {...installedProjects};
-        batchResults.results.forEach(result => {
-          if (result.request_id) {
-            newInstalledState[result.request_id] = result.status;
-          }
-        });
-
-        setInstalledProjects(newInstalledState);
-      } catch (error) {
-        console.error('Failed to batch check new results installation status:', error);
-        
-        // Fallback to individual checks
-        const newInstalledState = {...installedProjects};
-        for (const project of uncheckedProjects) {
-          try {
-            const status = await ProfileService.isContentInstalled({
-              profile_id: selectedProfile.id,
-              project_id: project.project_id,
-              project_type: project.project_type
-            });
-            newInstalledState[project.project_id] = status;
-          } catch (error) {
-            console.error(`Failed to check status for ${project.title}:`, error);
-            newInstalledState[project.project_id] = { ...defaultErrorContentStatus };
-          }
-        }
-        
-        if (uncheckedProjects.length > 0) {
-          setInstalledProjects(newInstalledState);
-        }
-      }
-    };
-
-    checkNewResultsInstallation();
-  }, [searchResults.length, selectedProfile, installedProjects]);
-
-  // Reset project-level installation status when no profile is selected.
-  // Version statuses in `installedVersions` are kept as a cache.
   useEffect(() => {
     if (installedOverride) return;
     if (!selectedProfile) {
-      console.log("No profile selected - resetting project installation status");
+      installCheckStateRef.current = {
+        scopeKey: '',
+        checkedIds: new Set(),
+        inFlightIds: new Set(),
+      };
       setInstalledProjects({});
-      // NOTE: setInstalledVersions({}); is intentionally removed here to persist version status cache.
+      return;
     }
-  }, [selectedProfile, installedOverride]);
 
-  // Additional check when project type changes to update project-level installation status
-  useEffect(() => {
-    if (installedOverride) return;
-    if (selectedProfile) {
-      // Reset project-level installation status when project type changes, as it's view-specific
+    const scopeKey = `${selectedProfile.id}:${projectType}`;
+    let tracker = installCheckStateRef.current;
+    if (tracker.scopeKey !== scopeKey) {
+      tracker = {
+        scopeKey,
+        checkedIds: new Set(),
+        inFlightIds: new Set(),
+      };
+      installCheckStateRef.current = tracker;
       setInstalledProjects({});
     }
-  }, [projectType, selectedProfile, installedOverride]);
+
+    if (!searchResults.length) return;
+    if (justInstalledOrToggledRef.current) {
+      justInstalledOrToggledRef.current = false;
+      return;
+    }
+
+    const uncheckedProjects = searchResults.filter(
+      (project) =>
+        !tracker.checkedIds.has(project.project_id) &&
+        !tracker.inFlightIds.has(project.project_id)
+    );
+    if (uncheckedProjects.length === 0) return;
+
+    let cancelled = false;
+    uncheckedProjects.forEach((p) => tracker.inFlightIds.add(p.project_id));
+
+    const requests: ContentCheckRequest[] = uncheckedProjects.map((project) => ({
+      project_id: project.project_id,
+      project_type: project.project_type,
+      request_id: project.project_id,
+    }));
+
+    (async () => {
+      try {
+        traceMark(traceScope, `install-check: batch of ${requests.length}`);
+        const batchResults = await ProfileService.batchCheckContentInstalled({
+          profile_id: selectedProfile.id,
+          requests,
+        });
+        traceMark(traceScope, 'install-check: done');
+
+        if (cancelled || installCheckStateRef.current.scopeKey !== scopeKey) return;
+
+        const nextStatuses: Record<string, ContentInstallStatus | null> = {};
+        batchResults.results.forEach((result) => {
+          if (result.request_id) {
+            nextStatuses[result.request_id] = result.status;
+            tracker.checkedIds.add(result.request_id);
+          }
+        });
+        uncheckedProjects.forEach((p) => {
+          tracker.checkedIds.add(p.project_id);
+          tracker.inFlightIds.delete(p.project_id);
+        });
+
+        setInstalledProjects((prev) => ({ ...prev, ...nextStatuses }));
+      } catch (error) {
+        console.error('Failed to batch check installation status:', error);
+        uncheckedProjects.forEach((p) => tracker.inFlightIds.delete(p.project_id));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedProfile?.id, projectType, searchResults, installedOverride, traceScope]);
 
   useEffect(() => {
     if (!installedOverride) return;
@@ -2197,8 +2187,8 @@ export function ModrinthSearchV2({
 
     const primaryFile = version.files.find(f => f.primary) || version.files[0];
     if (!primaryFile) {
-        toast.error(t('content.install.no_primary_file_version'));
-        return;
+      toast.error(t('content.install.no_primary_file_version'));
+      return;
     }
 
     const fileName = primaryFile.filename || project.title || "modpack";
@@ -2472,7 +2462,7 @@ export function ModrinthSearchV2({
             if (!newState[profileId]) { // Use profileId
               newState[profileId] = {}; // Use profileId
             }
-            
+
             newState[profileId][version.id] = { // Use profileId
               is_installed: false,
               is_included_in_norisk_pack: newState[profileId]?.[version.id]?.is_included_in_norisk_pack || false, // Use profileId
@@ -2481,10 +2471,10 @@ export function ModrinthSearchV2({
               found_item_details: null,
               norisk_pack_item_details: newState[profileId]?.[version.id]?.norisk_pack_item_details || null, // Use profileId
             };
-            
+
             return newState;
           });
-          
+
           // Update modal states if they are open and showing this item
           // Reset install status for the profile so it can be installed again
           console.log('🗑️ Resetting install status for profile:', profileId, 'after uninstall');
@@ -2589,9 +2579,9 @@ export function ModrinthSearchV2({
     // Check if this is a NoRisk Pack item
     if (currentVersionStatus?.norisk_pack_item_details?.norisk_mod_identifier) {
       const noriskIdentifier = currentVersionStatus.norisk_pack_item_details.norisk_mod_identifier;
-      
+
       const toastMessage = newEnabledState ? "Enabling" : "Disabling";
-      
+
       await toast.promise(
         async () => {
           const payload: ToggleContentPayload = {
@@ -2601,18 +2591,18 @@ export function ModrinthSearchV2({
             content_type: nrContentType, // Pass content_type here as well
             // sha1_hash is not strictly needed for norisk_mod_identifier-based toggling by current backend logic,
             // but can be included for consistency if desired or if backend logic changes.
-            sha1_hash: sha1Hash, 
+            sha1_hash: sha1Hash,
           };
-          
+
           await toggleContentFromProfile(payload);
-          
+
           // Update version's installation status
           setInstalledVersions(prev => {
             const newState = { ...prev };
             if (!newState[selectedProfile.id]) {
               newState[selectedProfile.id] = {};
             }
-            
+
             if (newState[selectedProfile.id][version.id]) {
               newState[selectedProfile.id][version.id] = {
                 ...newState[selectedProfile.id][version.id]!,
@@ -2623,7 +2613,7 @@ export function ModrinthSearchV2({
                 }
               };
             }
-            
+
             return newState;
           });
 
@@ -2642,7 +2632,7 @@ export function ModrinthSearchV2({
                     ...(currentProjectStatus.norisk_pack_item_details || {}),
                     // We might not have a full norisk_mod_identifier here at project level,
                     // but the key is to update its is_enabled state if these details are what project card uses.
-                    is_enabled: newEnabledState 
+                    is_enabled: newEnabledState
                   }
                 }
               };
@@ -2660,7 +2650,7 @@ export function ModrinthSearchV2({
       ).catch(err => {
         console.error(`Error ${toastMessage.toLowerCase()} NoRisk Pack item:`, err);
       });
-      
+
       return; // Exit after handling NoRisk pack item
     }
 
@@ -2671,7 +2661,7 @@ export function ModrinthSearchV2({
     }
 
     const toastMessage = newEnabledState ? "Enabling" : "Disabling";
-    
+
     await toast.promise(
       async () => {
         const payload: ToggleContentPayload = {
@@ -2681,41 +2671,41 @@ export function ModrinthSearchV2({
           content_type: nrContentType, // Add mapped content_type
           norisk_mod_identifier: undefined, // Explicitly undefined for non-NoRisk items
         };
-        
+
         await toggleContentFromProfile(payload);
-        
+
         // Update version's installation status
         setInstalledVersions(prev => {
           const newState = { ...prev };
           if (!newState[selectedProfile.id]) {
             newState[selectedProfile.id] = {};
           }
-          
+
           if (newState[selectedProfile.id][version.id]) {
             newState[selectedProfile.id][version.id] = {
               ...newState[selectedProfile.id][version.id]!,
               is_enabled: newEnabledState
             };
           }
-          
+
           return newState;
         });
 
         // Update project's installation status (only its is_enabled field)
         setInstalledProjects(prev => {
-            const currentProjectStatus = prev[project.project_id];
-            if (currentProjectStatus && currentProjectStatus.is_installed) { // Only update if project is considered installed
-              return {
-                ...prev,
-                [project.project_id]: {
-                  ...currentProjectStatus,
-                  is_enabled: newEnabledState 
-                }
-              };
-            }
-            return prev;
+          const currentProjectStatus = prev[project.project_id];
+          if (currentProjectStatus && currentProjectStatus.is_installed) { // Only update if project is considered installed
+            return {
+              ...prev,
+              [project.project_id]: {
+                ...currentProjectStatus,
+                is_enabled: newEnabledState
+              }
+            };
+          }
+          return prev;
         });
-        
+
         return { versionName: version.version_number };
       },
       {
@@ -2743,7 +2733,7 @@ export function ModrinthSearchV2({
     if (!blockedModsConfigLoaded) {
       return null;
     }
-    
+
     const result = getModNoRiskStatus('', project.project_id, null);
     return result;
   };
@@ -2755,9 +2745,9 @@ export function ModrinthSearchV2({
 
   return (
     // Overall container: now flex-row to place left content and sidebar side-by-side
-    <div className={`modrinth-search-v2 flex flex-row h-full gap-3 ${className}`}> {/* Added gap-3 */} 
-      {/* Left Content Area: Takes up most space, contains search bar and results */} 
-      <div className="left-content-area flex flex-col flex-1 overflow-hidden">
+    <div className={`modrinth-search-v2 flex flex-row flex-1 min-h-0 h-full gap-3 ${className}`}> {/* Added gap-3 */}
+      {/* Left Content Area: Takes up most space, contains search bar and results */}
+      <div className="left-content-area flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
         {/* Search controls are now in a separate component */}
         <ModrinthSearchControlsV2
           searchTerm={searchTerm}
@@ -2798,8 +2788,21 @@ export function ModrinthSearchV2({
         />
 
         {/* Search Results Area (scrollable within the left content area) */}
-        <div ref={searchResultsAreaRef} onScroll={handleScrollSave} className="search-results-area flex-1 overflow-y-auto"> {/* Removed p-4 */}
-          {/* {loading && searchResults.length === 0 && <p className="p-4 text-center">Loading initial results...</p>} REMOVED */}
+        <div
+          ref={searchResultsAreaRef}
+          onScroll={handleScrollSave}
+          className={`search-results-area flex-1 min-h-0 ${disableVirtualization ? "overflow-y-auto custom-scrollbar" : "overflow-hidden"}`}
+        >
+          {loading && searchResults.length === 0 && (
+            <div className="h-full flex items-center justify-center py-12">
+              <div className="flex flex-col items-center gap-3 text-white/70">
+                <div className="w-7 h-7 rounded-full border-2 border-white/20 border-t-white animate-spin" />
+                <span className="font-minecraft text-sm tracking-wide">
+                  {t('common.loading')}
+                </span>
+              </div>
+            </div>
+          )}
           {searchResults.length === 0 && !loading && error && (
             <p className="p-4 text-red-500 text-center">{t('content.search.error', { error })}</p>
           )}
@@ -2963,7 +2966,7 @@ export function ModrinthSearchV2({
                       );
                     }
                     if (!loading && searchResults.length > 0 && searchResults.length >= totalHits) {
-                       return (
+                      return (
                         <div className="p-4 text-center text-sm text-gray-400">
                           {t('content.search.no_more_results')}
                         </div>
@@ -2979,32 +2982,32 @@ export function ModrinthSearchV2({
         </div>
       </div>
 
-      {/* Filters Sidebar (Right, full height, scrollable) - Now with conditional rendering */} 
+      {/* Filters Sidebar (Right, full height, scrollable) - Now with conditional rendering */}
       {isSidebarVisible && (
         <MaybeRail inRail={filtersInRail}>
-        <ModrinthFilterSidebarV2
-          inRail={filtersInRail}
-          projectType={projectType}
-          accentColor={accentColor}
-          gameVersionSearchTerm={gameVersionSearchTerm}
-          onGameVersionSearchTermChange={setGameVersionSearchTerm}
-          displayedGameVersions={displayedGameVersions}
-          selectedGameVersions={selectedGameVersions}
-          onGameVersionToggle={handleGameVersionToggle}
-          showAllGameVersionsSidebar={showAllGameVersionsSidebar}
-          onShowAllGameVersionsSidebarChange={setShowAllGameVersionsSidebar}
-          availableLoaders={availableLoaders}
-          currentSelectedLoaders={currentSelectedLoaders}
-          onLoaderToggle={handleLoaderToggle}
-          allLoadersData={allLoadersData}
-          dynamicFilterGroups={dynamicFilterGroups}
-          currentSelectedCategories={currentSelectedCategories}
-          onCategoryToggle={handleCategoryToggle}
-          filterClientRequired={filterClientRequired}
-          onClientRequiredToggle={() => setFilterClientRequired(!filterClientRequired)}
-          filterServerRequired={filterServerRequired}
-          onServerRequiredToggle={() => setFilterServerRequired(!filterServerRequired)}
-        />
+          <ModrinthFilterSidebarV2
+            inRail={filtersInRail}
+            projectType={projectType}
+            accentColor={accentColor}
+            gameVersionSearchTerm={gameVersionSearchTerm}
+            onGameVersionSearchTermChange={setGameVersionSearchTerm}
+            displayedGameVersions={displayedGameVersions}
+            selectedGameVersions={selectedGameVersions}
+            onGameVersionToggle={handleGameVersionToggle}
+            showAllGameVersionsSidebar={showAllGameVersionsSidebar}
+            onShowAllGameVersionsSidebarChange={setShowAllGameVersionsSidebar}
+            availableLoaders={availableLoaders}
+            currentSelectedLoaders={currentSelectedLoaders}
+            onLoaderToggle={handleLoaderToggle}
+            allLoadersData={allLoadersData}
+            dynamicFilterGroups={dynamicFilterGroups}
+            currentSelectedCategories={currentSelectedCategories}
+            onCategoryToggle={handleCategoryToggle}
+            filterClientRequired={filterClientRequired}
+            onClientRequiredToggle={() => setFilterClientRequired(!filterClientRequired)}
+            filterServerRequired={filterServerRequired}
+            onServerRequiredToggle={() => setFilterServerRequired(!filterServerRequired)}
+          />
         </MaybeRail>
       )}
 
@@ -3012,17 +3015,17 @@ export function ModrinthSearchV2({
 
       {/* Quick Install Modal */}
       {quickInstallProject && quickInstallModalOpen && (
-      <ModrinthQuickInstallModalV2
-        isOpen={quickInstallModalOpen}
-        onClose={closeQuickInstallModal}
-        project={quickInstallProject}
-        versions={quickInstallVersions}
-        isLoading={false}
-        error={null}
-        profiles={internalProfiles}
-        selectedProfileId={selectedProfile?.id}
-        installStatus={installStatus}
-        installingProfiles={installing}
+        <ModrinthQuickInstallModalV2
+          isOpen={quickInstallModalOpen}
+          onClose={closeQuickInstallModal}
+          project={quickInstallProject}
+          versions={quickInstallVersions}
+          isLoading={false}
+          error={null}
+          profiles={internalProfiles}
+          selectedProfileId={selectedProfile?.id}
+          installStatus={installStatus}
+          installingProfiles={installing}
           onInstallToProfile={(profileId) => {
             // Call the existing quickInstallToProfile function
             quickInstallToProfile(profileId);
@@ -3030,7 +3033,7 @@ export function ModrinthSearchV2({
           onUninstallClick={async (profileId, project, version) => {
             await handleDeleteVersionFromProfile(profileId, project, version);
           }}
-        findBestVersionForProfile={findBestVersionForProfile}
+          findBestVersionForProfile={findBestVersionForProfile}
           onInstallToNewProfile={handleInstallToNewProfile}
         />
       )}

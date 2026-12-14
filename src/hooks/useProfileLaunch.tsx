@@ -33,6 +33,7 @@ export function useProfileLaunch(options: UseProfileLaunchOptions) {
   const { profileId, quickPlaySingleplayer, quickPlayMultiplayer, onLaunchSuccess, onLaunchError, skipLastPlayedUpdate } = options;
 
   const pollingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const preLaunchInFlightRef = useRef(false);
   const { showModal, hideModal } = useGlobalModal();
 
 
@@ -243,7 +244,7 @@ export function useProfileLaunch(options: UseProfileLaunchOptions) {
     performLaunch(migrationInfo);
   };
 
-  // Launch handler with abort functionality
+  // Launch handler with abort/stop functionality and double-launch guard
   const handleLaunch = async () => {
     const currentProfile = getProfileState(profileId);
 
@@ -267,37 +268,66 @@ export function useProfileLaunch(options: UseProfileLaunchOptions) {
       return;
     }
 
-    if (!hasAccountOrPrompt(() => handleLaunch())) return;
-    if (!(await ensureSyncConfirmed())) return;
-
-    // Check if migration is needed
-    try {
-      const migrationInfo: MigrationInfo = await checkForGroupMigration(profileId);
-
-      if (migrationInfo.direction === 'None') {
-        // No migration needed, launch directly
-        performLaunch(undefined);
+    if (currentProfile.launchState === LaunchState.RUNNING) {
+      try {
+        const processes = await ProcessService.getRunningProcesses();
+        const runningForProfile = processes.filter((p) => p.profile_id === profileId);
+        if (runningForProfile.length > 0) {
+          await Promise.all(
+            runningForProfile.map((p) => ProcessService.stopProcess(p.id))
+          );
+          toast.success(i18n.t('launch.stopped'));
+          finalizeButtonLaunch(profileId);
+          return;
+        }
+      } catch (err: any) {
+        console.error("Failed to stop running process:", err);
+        const stopErrorMsg = translateApiError(err);
+        toast.error(i18n.t('launch.stop_failed', { message: stopErrorMsg }), { id: `launch-error-${profileId}` });
         return;
       }
+    }
 
-      // Show GroupMigrationModal before launching
-      showModal(
-        `group-migration-${profileId}`,
-        <GroupMigrationModal
-          isOpen={true}
-          onClose={() => hideModal(`group-migration-${profileId}`)}
-          onLaunch={() => {
-            hideModal(`group-migration-${profileId}`);
-            performLaunch(undefined);
-          }}
-          onMigrate={() => handleMigration(migrationInfo)}
-          profileId={profileId}
-        />
-      );
-    } catch (err: any) {
-      console.error("Failed to check migration status:", err);
-      // If migration check fails, proceed with normal launch
-      performLaunch(undefined);
+    if (preLaunchInFlightRef.current) {
+      return;
+    }
+
+    preLaunchInFlightRef.current = true;
+    try {
+      if (!hasAccountOrPrompt(() => handleLaunch())) return;
+      if (!(await ensureSyncConfirmed())) return;
+
+      // Check if migration is needed
+      try {
+        const migrationInfo: MigrationInfo = await checkForGroupMigration(profileId);
+
+        if (migrationInfo.direction === 'None') {
+          // No migration needed, launch directly
+          performLaunch(undefined);
+          return;
+        }
+
+        // Show GroupMigrationModal before launching
+        showModal(
+          `group-migration-${profileId}`,
+          <GroupMigrationModal
+            isOpen={true}
+            onClose={() => hideModal(`group-migration-${profileId}`)}
+            onLaunch={() => {
+              hideModal(`group-migration-${profileId}`);
+              performLaunch(undefined);
+            }}
+            onMigrate={() => handleMigration(migrationInfo)}
+            profileId={profileId}
+          />
+        );
+      } catch (err: any) {
+        console.error("Failed to check migration status:", err);
+        // If migration check fails, proceed with normal launch
+        performLaunch(undefined);
+      }
+    } finally {
+      preLaunchInFlightRef.current = false;
     }
   };
 

@@ -14,17 +14,17 @@ export function Logo({ size = "md", className, onClick }: LogoProps) {
   };
 
   return (
-    <div 
+    <div
       className={cn(
-        "relative", 
-        sizeClasses[size], 
+        "relative",
+        sizeClasses[size],
         className,
         onClick && "cursor-pointer hover:scale-105 transition-transform duration-200"
       )}
       onClick={onClick}
     >
       <img
-        src="/vapour-logo.svg"
+        src="/vapour-logo.png"
         alt="Vapour Client"
         className="w-full h-full object-contain drop-shadow-[0_0_14px_rgba(255,255,255,0.22)]"
       />

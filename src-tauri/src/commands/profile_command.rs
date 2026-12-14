@@ -197,6 +197,20 @@ pub async fn launch_profile(
 
     let state = State::get().await?;
 
+    if state.process_manager.has_active_process_for_profile(id).await {
+        return Err(CommandError::from(AppError::Other(
+            "Minecraft is already running for this profile.".to_string(),
+        )));
+    }
+    let launch_guard = state
+        .process_manager
+        .try_claim_launch_guard(id)
+        .ok_or_else(|| {
+            CommandError::from(AppError::Other(
+                "Launch is already in progress for this profile.".to_string(),
+            ))
+        })?;
+
     // Try to get the regular profile
     let profile = match state.profile_manager.get_profile(id).await {
         Ok(profile) => {
@@ -322,6 +336,7 @@ pub async fn launch_profile(
 
     // Spawn the installation task and get the JoinHandle
     let handle = tokio::spawn(async move {
+        let _launch_guard = launch_guard;
         let install_result = installer::install_minecraft_version(
             &version,
             &modloader.as_str(),
@@ -1934,6 +1949,23 @@ pub async fn launch_profile_with_overrides(
 ) -> Result<(), CommandError> {
     let state = State::get().await?;
     let mut profile = resolve_profile_ref(&state, &profile_ref).await?;
+    if state
+        .process_manager
+        .has_active_process_for_profile(profile.id)
+        .await
+    {
+        return Err(CommandError::from(AppError::Other(
+            "Minecraft is already running for this profile.".to_string(),
+        )));
+    }
+    let launch_guard = state
+        .process_manager
+        .try_claim_launch_guard(profile.id)
+        .ok_or_else(|| {
+            CommandError::from(AppError::Other(
+                "Launch is already in progress for this profile.".to_string(),
+            ))
+        })?;
     let jvm_args = jvm_args.unwrap_or_default();
     apply_overrides(&mut profile, overrides)?;
 
@@ -1981,6 +2013,7 @@ pub async fn launch_profile_with_overrides(
     let profile_clone = profile.clone();
 
     let handle = tokio::spawn(async move {
+        let _launch_guard = launch_guard;
         let install_result = installer::install_minecraft_version(
             &version,
             &modloader.as_str(),

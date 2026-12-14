@@ -203,7 +203,7 @@ export function WelcomeScreen() {
 
         <div className="relative flex flex-col items-center text-center">
           <img
-            src="/vapour-logo.svg"
+            src="/vapour-logo.png"
             alt="Vapour Client"
             className="w-16 h-16 mb-6 drop-shadow-[0_0_24px_rgba(255,255,255,0.22)]"
             style={rise(80)}

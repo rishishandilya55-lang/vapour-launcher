@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import { ModrinthService } from "./services/modrinth-service";
+import { useContentCacheStore } from "./store/content-cache-store";
 import {
   Outlet,
   useLocation,
@@ -17,6 +19,7 @@ import {
   type MinecraftProcessExitedPayload,
 } from "./types/events";
 import { GlobalCrashReportModal } from "./components/modals/GlobalCrashReportModal";
+import { WinterModeOverlay } from "./features/snow-effect/WinterModeOverlay";
 import { ImportPackConfirmModal } from "./components/modals/ImportPackConfirmModal";
 import { DragDropOverlay } from "./components/ui/DragDropOverlay";
 import { AnalyticsConsentBanner } from "./components/modals/AnalyticsConsentBanner";
@@ -405,6 +408,12 @@ export function App() {
     };
 
     preloadIcons().catch(console.error);
+
+    if (!isMobile && !useContentCacheStore.getState().modrinthTags) {
+      ModrinthService.getModrinthTags()
+        .then((tags) => useContentCacheStore.getState().setModrinthTags(tags))
+        .catch(() => {});
+    }
   }, []);
 
   // Analytics consent banner handlers
@@ -531,6 +540,7 @@ export function App() {
     >
       <ThemeInitializer />
       <ScrollbarProvider />
+      <WinterModeOverlay />
       <GlobalToaster />
       <GlobalCrashReportModal />
       <ImportPackConfirmModal />

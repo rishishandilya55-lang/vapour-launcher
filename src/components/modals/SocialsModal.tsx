@@ -351,7 +351,7 @@ export function SocialsModal() {
             isProcessing={isProcessingDiscord}
             onLink={handleDiscordLink}
             onUnlink={handleDiscordUnlink}
-            visitUrl="https://discord.norisk.gg"
+            visitUrl="https://vapourclient.bond"
           />
 
           <AccountLinkRow
@@ -362,7 +362,7 @@ export function SocialsModal() {
             isProcessing={isProcessingGithub}
             onLink={handleGithubLink}
             onUnlink={handleGithubUnlink}
-            visitUrl="https://github.com/NoRiskClient"
+            visitUrl="https://github.com/rishishandilya55-lang/vapour-launcher"
           />
 
           <TwitchLinkCard />

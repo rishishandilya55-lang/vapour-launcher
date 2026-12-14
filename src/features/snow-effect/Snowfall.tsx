@@ -23,7 +23,7 @@ export function Snowfall({ className = "", alwaysOn = false }: SnowfallProps) {
   if (!isEnabled && !alwaysOn) return null;
 
   return (
-    <div className={`snowfall pointer-events-none fixed inset-0 z-50 overflow-hidden ${className}`} aria-hidden>
+    <div className={`snowfall pointer-events-none fixed inset-0 z-40 overflow-hidden ${className}`} aria-hidden>
       {flakes.map((flake, index) => (
         <span
           key={index}

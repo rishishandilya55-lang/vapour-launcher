@@ -27,7 +27,7 @@ const EXPORT_FORMATS: {
     value: "noriskpack",
     labelKey: "export.format_noriskpack",
     extension: "vapourpack",
-    image: "/vapour-logo.svg",
+    image: "/vapour-logo.png",
   },
   {
     value: "mrpack",

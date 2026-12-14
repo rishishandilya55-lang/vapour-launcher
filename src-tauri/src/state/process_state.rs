@@ -9,6 +9,7 @@ use crate::state::event_state::{
 use crate::state::{self, post_init::PostInitializationHandler, State};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use dashmap::mapref::entry::Entry;
 use dashmap::DashMap;
 use log;
 use serde::{Deserialize, Serialize};
@@ -26,12 +27,24 @@ use uuid::Uuid;
 
 const PROCESSES_FILENAME: &str = "processes.json";
 
+pub struct LaunchClaimGuard {
+    claims: Arc<DashMap<Uuid, ()>>,
+    profile_id: Uuid,
+}
+
+impl Drop for LaunchClaimGuard {
+    fn drop(&mut self) {
+        self.claims.remove(&self.profile_id);
+    }
+}
+
 pub struct ProcessManager {
     app_handle: Arc<tauri::AppHandle>,
     processes: Arc<RwLock<HashMap<Uuid, Process>>>,
     processes_file_path: PathBuf,
     save_lock: Mutex<()>,
     launching_processes: Arc<DashMap<Uuid, JoinHandle<()>>>,
+    launch_claims: Arc<DashMap<Uuid, ()>>,
 
     crash_report_contents: Arc<DashMap<Uuid, String>>,
 }
@@ -283,6 +296,7 @@ impl ProcessManager {
         let processes = Arc::new(RwLock::new(HashMap::new()));
         let save_lock = Mutex::new(());
         let launching_processes = Arc::new(DashMap::new());
+        let launch_claims = Arc::new(DashMap::new());
         let crash_report_contents = Arc::new(DashMap::new());
 
         Ok(Self {
@@ -291,6 +305,7 @@ impl ProcessManager {
             processes_file_path,
             save_lock,
             launching_processes,
+            launch_claims,
             crash_report_contents,
         })
     }
@@ -1322,9 +1337,39 @@ impl ProcessManager {
         }
     }
 
+    /// Atomically claims an in-flight launch slot for `profile_id` until dropped.
+    pub fn try_claim_launch_guard(&self, profile_id: Uuid) -> Option<LaunchClaimGuard> {
+        if self.launching_processes.contains_key(&profile_id) {
+            return None;
+        }
+        match self.launch_claims.entry(profile_id) {
+            Entry::Occupied(_) => None,
+            Entry::Vacant(vacant) => {
+                vacant.insert(());
+                Some(LaunchClaimGuard {
+                    claims: Arc::clone(&self.launch_claims),
+                    profile_id,
+                })
+            }
+        }
+    }
+
+    /// Returns true if a Minecraft process is currently starting or running for `profile_id`.
+    pub async fn has_active_process_for_profile(&self, profile_id: Uuid) -> bool {
+        let processes_map = self.processes.read().await;
+        processes_map.values().any(|entry| {
+            entry.metadata.profile_id == profile_id
+                && matches!(
+                    entry.metadata.state,
+                    ProcessState::Starting | ProcessState::Running
+                )
+        })
+    }
+
     /// Checks if a profile has an ongoing launch process
     pub fn has_launching_process(&self, profile_id: Uuid) -> bool {
         self.launching_processes.contains_key(&profile_id)
+            || self.launch_claims.contains_key(&profile_id)
     }
 
     // Helper function to execute post-exit hook with flatter structure

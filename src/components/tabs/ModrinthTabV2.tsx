@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo } from "react";
 import { ModrinthSearchV2 } from "../modrinth/v2/ModrinthSearchV2";
 import type { Profile } from "../../types/profile";
 import { useProfileStore } from "../../store/profile-store";
+import { ModrinthService } from "../../services/modrinth-service";
+import { useContentCacheStore } from "../../store/content-cache-store";
 import { ErrorMessage } from "../ui/ErrorMessage";
 import { setDiscordState } from "../../utils/discordRpc";
 import { traceStart, traceMark } from "../../utils/perf-trace";
@@ -36,7 +38,15 @@ export function ModrinthTabV2({
     }
   }, [initialProfiles.length, storeProfiles.length, loading, fetchProfiles]);
 
-  const handleInstallSuccess = useCallback(() => {}, []);
+  useEffect(() => {
+    if (!useContentCacheStore.getState().modrinthTags) {
+      ModrinthService.getModrinthTags()
+        .then((tags) => useContentCacheStore.getState().setModrinthTags(tags))
+        .catch(() => { });
+    }
+  }, []);
+
+  const handleInstallSuccess = useCallback(() => { }, []);
 
   const memoizedSearch = useMemo(
     () => (
@@ -45,18 +55,17 @@ export function ModrinthTabV2({
         onInstallSuccess={handleInstallSuccess}
         className="h-full"
         traceScope="modstab"
-        filtersInRail
       />
     ),
     [profiles, handleInstallSuccess],
   );
 
   return (
-    <div className="h-full flex flex-col overflow-hidden p-4 relative">
+    <div className="flex-1 min-h-0 h-full flex flex-col overflow-hidden p-4 relative">
       {error && <ErrorMessage message={error} />}
 
-      <div className="flex-1 overflow-hidden flex space-x-4">
-        <div className="flex-1 overflow-hidden">{memoizedSearch}</div>
+      <div className="flex-1 min-h-0 overflow-hidden flex space-x-4">
+        <div className="flex-1 min-h-0 h-full overflow-hidden flex flex-col">{memoizedSearch}</div>
       </div>
     </div>
   );

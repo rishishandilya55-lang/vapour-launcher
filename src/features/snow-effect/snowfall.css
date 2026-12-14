@@ -28,8 +28,29 @@
   to { transform: translate3d(12px, 0, 0); }
 }
 
+@keyframes winter-bulb-twinkle {
+  0%, 100% {
+    opacity: 0.42;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+  50% {
+    opacity: 0.92;
+    transform: translate(-50%, -50%) scale(1.12);
+  }
+}
+
+.winter-garland-bulb {
+  position: absolute;
+  width: 5px;
+  height: 7px;
+  border-radius: 9999px;
+  animation: winter-bulb-twinkle 2.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .snowfall {
+  .snowfall,
+  .winter-garland-bulb {
     display: none;
   }
 }

@@ -34,7 +34,7 @@ const WINDOW: CaptureMethod = "window capture";
 const SCREEN: CaptureMethod = "screen capture";
 
 const ALL_GAMES = "__all__";
-const FEEDBACK_URL = "https://discord.norisk.gg";
+const FEEDBACK_URL = "https://vapourclient.bond";
 
 type Tone = "live" | "waiting" | "warn" | "off";
 
@@ -119,8 +119,8 @@ function failedDetail(
 ): string {
   const reason = status.last_error
     ? t(`overlay.clip.error.${errorKey(status.last_error.code)}`, {
-        defaultValue: t("overlay.clip.error.generic"),
-      })
+      defaultValue: t("overlay.clip.error.generic"),
+    })
     : null;
   const retry =
     status.retry_in_seconds !== null
@@ -223,7 +223,7 @@ export function ClipsPage() {
         setHotkey(config.clips?.hotkey_save ?? null);
         setChosenEncoder(config.clips?.encoder ?? null);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       cancelled = true;
     };
@@ -248,9 +248,9 @@ export function ClipsPage() {
     () =>
       games.length > 1
         ? [
-            { value: ALL_GAMES, label: t("clips.page.all_games"), icon: "solar:gamepad-bold" },
-            ...games.map((name) => ({ value: name, label: name })),
-          ]
+          { value: ALL_GAMES, label: t("clips.page.all_games"), icon: "solar:gamepad-bold" },
+          ...games.map((name) => ({ value: name, label: name })),
+        ]
         : [],
     [games, t],
   );

@@ -510,6 +510,9 @@ impl MinecraftLauncher {
             }
         }
 
+        // Clear leftover .tmp remap files from any interrupted Fabric launch
+        cleanup_stale_fabric_remap_temps(&self.game_directory);
+
         // Start the process using ProcessManager with additional metadata
         process_manager
             .start_process(
@@ -532,4 +535,44 @@ impl MinecraftLauncher {
 
         Ok(())
     }
+}
+
+/// Removes leftover `.tmp` files under `.fabric/remappedJars` from interrupted Fabric launches.
+pub fn cleanup_stale_fabric_remap_temps(game_directory: &Path) -> usize {
+    let remapped_jars_dir = game_directory.join(".fabric").join("remappedJars");
+    if !remapped_jars_dir.exists() {
+        return 0;
+    }
+    remove_tmp_files_recursive(&remapped_jars_dir)
+}
+
+fn remove_tmp_files_recursive(dir: &Path) -> usize {
+    let mut removed = 0;
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            removed += remove_tmp_files_recursive(&path);
+        } else if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map_or(false, |name| name.ends_with(".tmp"))
+        {
+            match std::fs::remove_file(&path) {
+                Ok(_) => {
+                    removed += 1;
+                    info!("Removed stale Fabric remap temp file: {:?}", path);
+                }
+                Err(e) => {
+                    warn!(
+                        "Failed to remove stale Fabric remap temp file {:?}: {}",
+                        path, e
+                    );
+                }
+            }
+        }
+    }
+    removed
 }

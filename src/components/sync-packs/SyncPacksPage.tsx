@@ -23,7 +23,7 @@ import { useSyncPacks } from "./useSyncPacks";
 import { RailPanel } from "../ads/AdRail";
 import { SyncPacksRail } from "./SyncPacksRail";
 
-const SYNC_PACKS_DISCORD_URL = "https://discord.norisk.gg";
+const SYNC_PACKS_DISCORD_URL = "https://vapourclient.bond";
 
 preloadIcons([
   "solar:arrow-left-linear",
@@ -219,7 +219,8 @@ export function SyncPacksPage() {
   return (
     <div className="h-full flex flex-col overflow-hidden relative select-none">
       <RailPanel>
-        <SyncPacksRail
+        <SyncPacksRail
+
           onCreate={() => setIsCreating(true)}
           createDisabled={showBusy || isCreating}
           feedbackUrl={SYNC_PACKS_DISCORD_URL}
@@ -402,7 +403,7 @@ export function SyncPacksPage() {
               packs.find((entry) => entry.id === browsePack.id)?.mods ?? []
             ).flatMap((entry) =>
               entry.source.type === "modrinth" ||
-              entry.source.type === "curseforge"
+                entry.source.type === "curseforge"
                 ? [entry.source.project_id]
                 : [],
             ),
