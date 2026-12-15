@@ -38,6 +38,7 @@ struct ReleaseFile {
 }
 
 static DETECTED_UPDATE: Mutex<Option<LauncherUpdate>> = Mutex::new(None);
+static AUTO_INSTALL_ATTEMPTED: Mutex<Option<String>> = Mutex::new(None);
 
 fn detected_lock() -> MutexGuard<'static, Option<LauncherUpdate>> {
     DETECTED_UPDATE
@@ -104,12 +105,23 @@ pub fn discard_downloaded(dir: &Path) {
     }
 }
 
-async fn update_channel() -> Option<bool> {
+struct UpdatePreferences {
+    beta_channel: bool,
+    auto_install: bool,
+}
+
+async fn update_preferences() -> Option<UpdatePreferences> {
     if updater_utils::is_flatpak() {
         return None;
     }
     let config = State::get().await.ok()?.config_manager.get_config().await;
-    config.auto_check_updates.then_some(config.check_beta_channel)
+    if !config.auto_check_updates {
+        return None;
+    }
+    Some(UpdatePreferences {
+        beta_channel: config.check_beta_channel,
+        auto_install: config.auto_install_updates,
+    })
 }
 
 pub fn next_check_in() -> Duration {
@@ -121,9 +133,9 @@ pub fn spawn(app: AppHandle) {
         // Short initial delay so window boot and profile sync complete first.
         tokio::time::sleep(Duration::from_secs(4)).await;
         loop {
-            if let Some(beta_channel) = update_channel().await {
+            if let Some(prefs) = update_preferences().await {
                 if !metered_network::is_metered().await {
-                    if let Err(e) = check_and_announce(&app, beta_channel).await {
+                    if let Err(e) = check_and_announce(&app, prefs).await {
                         warn!("[Updater] Background check failed: {}", e);
                     }
                 } else {
@@ -135,9 +147,32 @@ pub fn spawn(app: AppHandle) {
     });
 }
 
-async fn check_and_announce(app: &AppHandle, beta_channel: bool) -> Result<()> {
-    let info = updater_utils::check_update_available(app, beta_channel).await?;
+async fn check_and_announce(app: &AppHandle, prefs: UpdatePreferences) -> Result<()> {
+    let info = updater_utils::check_update_available(app, prefs.beta_channel).await?;
+    let detected_version = info.as_ref().map(|u| u.version.clone());
     set_detected_update(Some(app), info);
+
+    let allow_auto_install = !cfg!(debug_assertions)
+        || std::env::var_os("VAPOUR_ALLOW_DEBUG_AUTO_UPDATE").is_some();
+    if let (Some(ver), true, true) = (detected_version, prefs.auto_install, allow_auto_install) {
+        let already_tried = AUTO_INSTALL_ATTEMPTED
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .as_deref()
+            == Some(ver.as_str());
+        if !already_tried {
+            if let Ok(mut guard) = AUTO_INSTALL_ATTEMPTED.lock() {
+                *guard = Some(ver.clone());
+            }
+            info!("[Updater] Auto-install enabled; downloading v{} from CDN...", ver);
+            if let Err(err) =
+                updater_utils::download_and_install_update(app, prefs.beta_channel).await
+            {
+                warn!("[Updater] Background auto-install failed: {}", err);
+            }
+        }
+    }
     Ok(())
 }
 

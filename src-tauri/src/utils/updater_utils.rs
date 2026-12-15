@@ -10,6 +10,9 @@ use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder}
 
 const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 const UPDATE_CHECK_CACHE_TTL: Duration = Duration::from_secs(60);
+pub const DEFAULT_CDN_MANIFEST_URL: &str =
+    "https://cdn.vapourclient.bond/launcher-version.json";
+const DEFAULT_CDN_BASE_URL: &str = "https://cdn.vapourclient.bond";
 const DEFAULT_GITHUB_RELEASES_URL: &str =
     "https://api.github.com/repos/rishishandilya55-lang/vapour-launcher/releases?per_page=15";
 
@@ -205,6 +208,289 @@ pub fn select_best_update(
     best.map(|(_, resolved)| resolved)
 }
 
+#[derive(Clone, Debug, Deserialize, Default)]
+struct CdnPlatformEntry {
+    url: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+struct CdnBetaBlock {
+    #[serde(default)]
+    version: Option<String>,
+    #[serde(default)]
+    date: Option<String>,
+    #[serde(default, alias = "notes")]
+    body: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    windows: Option<String>,
+    #[serde(default)]
+    linux: Option<String>,
+    #[serde(default)]
+    macos: Option<String>,
+    #[serde(default)]
+    macos_arm64: Option<String>,
+    #[serde(default)]
+    macos_x86_64: Option<String>,
+    #[serde(default)]
+    platforms: Option<std::collections::HashMap<String, CdnPlatformEntry>>,
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+struct CdnManifest {
+    #[serde(default, alias = "latest_version", alias = "launcher_version")]
+    version: Option<String>,
+    #[serde(default, alias = "betaVersion")]
+    beta_version: Option<String>,
+    #[serde(default)]
+    beta: Option<CdnBetaBlock>,
+    #[serde(default, alias = "pub_date", alias = "published_at")]
+    date: Option<String>,
+    #[serde(default, alias = "notes", alias = "changelog")]
+    body: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default, alias = "windows_x86_64")]
+    windows: Option<String>,
+    #[serde(default, alias = "linux_x86_64", alias = "appimage")]
+    linux: Option<String>,
+    #[serde(default, alias = "dmg")]
+    macos: Option<String>,
+    #[serde(default)]
+    macos_arm64: Option<String>,
+    #[serde(default)]
+    macos_x86_64: Option<String>,
+    #[serde(default)]
+    platforms: Option<std::collections::HashMap<String, CdnPlatformEntry>>,
+}
+
+fn default_cdn_asset_for(target_os: &str, target_arch: &str) -> Option<&'static str> {
+    match target_os {
+        "windows" => Some("VapourLauncher-Windows-setup.exe"),
+        "linux" => Some("VapourLauncher-Linux-Portable-x86_64.AppImage"),
+        "macos" => {
+            if target_arch == "aarch64" || target_arch == "arm64" {
+                Some("VapourLauncher-MacOS-arm64.dmg")
+            } else {
+                Some("VapourLauncher-MacOS-x86_64.dmg")
+            }
+        }
+        _ => None,
+    }
+}
+
+fn resolve_cdn_url(candidate: &str, base_url: &str) -> String {
+    if candidate.starts_with("http://") || candidate.starts_with("https://") {
+        candidate.to_string()
+    } else {
+        format!(
+            "{}/{}",
+            base_url.trim_end_matches('/'),
+            candidate.trim_start_matches('/')
+        )
+    }
+}
+
+fn pick_platform_map_url<'a>(
+    platforms: Option<&'a std::collections::HashMap<String, CdnPlatformEntry>>,
+    target_os: &str,
+    target_arch: &str,
+) -> Option<&'a str> {
+    let map = platforms?;
+    let keys: &[&str] = match target_os {
+        "windows" => &["windows-x86_64", "windows", "win64"],
+        "linux" => &["linux-x86_64", "linux", "appimage"],
+        "macos" => {
+            if target_arch == "aarch64" || target_arch == "arm64" {
+                &["darwin-aarch64", "macos-arm64", "macos", "darwin"]
+            } else {
+                &["darwin-x86_64", "macos-x86_64", "macos", "darwin"]
+            }
+        }
+        _ => return None,
+    };
+    for key in keys {
+        if let Some(entry) = map.get(*key) {
+            if !entry.url.trim().is_empty() {
+                return Some(entry.url.trim());
+            }
+        }
+    }
+    None
+}
+
+/// Parses a CDN `launcher-version.json` manifest (or plain version string) and checks
+/// whether a newer launcher build is available for `target_os`/`target_arch`.
+/// Returns `Ok(None)` when the CDN says the launcher is already up to date,
+/// or `Err` when the manifest cannot be parsed.
+pub fn parse_cdn_manifest_update(
+    raw: &str,
+    current_version: &str,
+    include_beta: bool,
+    target_os: &str,
+    target_arch: &str,
+    cdn_base_url: &str,
+) -> Result<Option<ResolvedGitHubUpdate>, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Empty CDN manifest".to_string());
+    }
+
+    let current = parse_release_version(current_version)
+        .ok_or_else(|| format!("Invalid current version '{}'", current_version))?;
+
+    // Also allow plain-text version files like `0.6.33`
+    if !trimmed.starts_with('{') {
+        let ver = parse_release_version(trimmed)
+            .ok_or_else(|| format!("Unrecognized CDN version payload '{}'", trimmed))?;
+        if ver <= current || (!include_beta && !ver.pre.is_empty()) {
+            return Ok(None);
+        }
+        let default_asset = default_cdn_asset_for(target_os, target_arch)
+            .ok_or_else(|| format!("Unsupported OS '{}'", target_os))?;
+        return Ok(Some(ResolvedGitHubUpdate {
+            version: ver.to_string(),
+            tag: format!("v{}", ver),
+            date: None,
+            body: None,
+            asset_name: default_asset.to_string(),
+            download_url: resolve_cdn_url(default_asset, cdn_base_url),
+            html_url: cdn_base_url.to_string(),
+            is_prerelease: !ver.pre.is_empty(),
+        }));
+    }
+
+    let manifest: CdnManifest = serde_json::from_str(trimmed)
+        .map_err(|e| format!("Invalid CDN launcher-version.json: {}", e))?;
+
+    let mut candidates: Vec<(semver::Version, bool, Option<String>, Option<String>, String)> =
+        Vec::new();
+
+    if let Some(ref stable_raw) = manifest.version {
+        if let Some(ver) = parse_release_version(stable_raw) {
+            let is_pre = !ver.pre.is_empty();
+            if include_beta || !is_pre {
+                let raw_url = match target_os {
+                    "windows" => manifest.windows.as_deref(),
+                    "linux" => manifest.linux.as_deref(),
+                    "macos" => {
+                        if target_arch == "aarch64" || target_arch == "arm64" {
+                            manifest.macos_arm64.as_deref().or(manifest.macos.as_deref())
+                        } else {
+                            manifest.macos_x86_64.as_deref().or(manifest.macos.as_deref())
+                        }
+                    }
+                    _ => None,
+                }
+                .or_else(|| pick_platform_map_url(manifest.platforms.as_ref(), target_os, target_arch))
+                .or(manifest.url.as_deref())
+                .or_else(|| default_cdn_asset_for(target_os, target_arch));
+
+                if let Some(url_str) = raw_url {
+                    candidates.push((
+                        ver,
+                        is_pre,
+                        manifest.date.clone(),
+                        manifest.body.clone(),
+                        resolve_cdn_url(url_str, cdn_base_url),
+                    ));
+                }
+            }
+        }
+    }
+
+    if include_beta {
+        if let Some(ref beta_raw) = manifest.beta_version {
+            if let Some(ver) = parse_release_version(beta_raw) {
+                let raw_url = match target_os {
+                    "windows" => manifest.windows.as_deref(),
+                    "linux" => manifest.linux.as_deref(),
+                    "macos" => {
+                        if target_arch == "aarch64" || target_arch == "arm64" {
+                            manifest.macos_arm64.as_deref().or(manifest.macos.as_deref())
+                        } else {
+                            manifest.macos_x86_64.as_deref().or(manifest.macos.as_deref())
+                        }
+                    }
+                    _ => None,
+                }
+                .or_else(|| pick_platform_map_url(manifest.platforms.as_ref(), target_os, target_arch))
+                .or(manifest.url.as_deref())
+                .or_else(|| default_cdn_asset_for(target_os, target_arch));
+
+                if let Some(url_str) = raw_url {
+                    candidates.push((
+                        ver,
+                        true,
+                        manifest.date.clone(),
+                        manifest.body.clone(),
+                        resolve_cdn_url(url_str, cdn_base_url),
+                    ));
+                }
+            }
+        }
+        if let Some(ref beta) = manifest.beta {
+            if let Some(ref beta_raw) = beta.version {
+                if let Some(ver) = parse_release_version(beta_raw) {
+                    let raw_url = match target_os {
+                        "windows" => beta.windows.as_deref(),
+                        "linux" => beta.linux.as_deref(),
+                        "macos" => {
+                            if target_arch == "aarch64" || target_arch == "arm64" {
+                                beta.macos_arm64.as_deref().or(beta.macos.as_deref())
+                            } else {
+                                beta.macos_x86_64.as_deref().or(beta.macos.as_deref())
+                            }
+                        }
+                        _ => None,
+                    }
+                    .or_else(|| pick_platform_map_url(beta.platforms.as_ref(), target_os, target_arch))
+                    .or(beta.url.as_deref())
+                    .or_else(|| default_cdn_asset_for(target_os, target_arch));
+
+                    if let Some(url_str) = raw_url {
+                        candidates.push((
+                            ver,
+                            true,
+                            beta.date.clone().or_else(|| manifest.date.clone()),
+                            beta.body.clone().or_else(|| manifest.body.clone()),
+                            resolve_cdn_url(url_str, cdn_base_url),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    if candidates.is_empty() {
+        return Err("CDN manifest did not contain a valid version for this platform".to_string());
+    }
+
+    let best = candidates
+        .into_iter()
+        .filter(|(ver, _, _, _, _)| ver > &current)
+        .max_by(|a, b| a.0.cmp(&b.0));
+
+    Ok(best.map(|(ver, is_prerelease, date, body, download_url)| {
+        let asset_name = download_url
+            .rsplit('/')
+            .next()
+            .unwrap_or("VapourLauncher")
+            .to_string();
+        ResolvedGitHubUpdate {
+            version: ver.to_string(),
+            tag: format!("v{}", ver),
+            date,
+            body,
+            asset_name,
+            download_url,
+            html_url: cdn_base_url.to_string(),
+            is_prerelease,
+        }
+    }))
+}
+
 fn cached_update_check(is_beta_channel: bool) -> Option<Option<ResolvedGitHubUpdate>> {
     let guard = LAST_UPDATE_CHECK.lock().ok()?;
     let cached = guard.as_ref()?;
@@ -237,6 +523,49 @@ pub fn is_flatpak() -> bool {
     is_flatpak
 }
 
+async fn fetch_cdn_manifest_update(
+    current_version: &str,
+    is_beta_channel: bool,
+) -> std::result::Result<Option<ResolvedGitHubUpdate>, String> {
+    let manifest_url = std::env::var("VAPOUR_UPDATE_MANIFEST_URL")
+        .unwrap_or_else(|_| DEFAULT_CDN_MANIFEST_URL.to_string());
+    let base_url = std::env::var("VAPOUR_UPDATE_CDN_BASE_URL")
+        .unwrap_or_else(|_| DEFAULT_CDN_BASE_URL.to_string());
+
+    let response = HTTP_CLIENT
+        .get(&manifest_url)
+        .timeout(Duration::from_secs(10))
+        .header(
+            reqwest::header::USER_AGENT,
+            format!("VapourLauncher/{}", current_version),
+        )
+        .header(reqwest::header::CACHE_CONTROL, "no-cache")
+        .send()
+        .await
+        .map_err(|e| format!("CDN manifest fetch failed: {}", e))?;
+
+    if !response.status().is_success() {
+        return Err(format!(
+            "CDN manifest returned HTTP {}",
+            response.status()
+        ));
+    }
+
+    let text = response
+        .text()
+        .await
+        .map_err(|e| format!("CDN manifest read failed: {}", e))?;
+
+    parse_cdn_manifest_update(
+        &text,
+        current_version,
+        is_beta_channel,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        &base_url,
+    )
+}
+
 pub async fn fetch_latest_github_update(
     app_handle: &AppHandle,
     is_beta_channel: bool,
@@ -244,15 +573,42 @@ pub async fn fetch_latest_github_update(
 ) -> AppResult<Option<ResolvedGitHubUpdate>> {
     if !bypass_cache {
         if let Some(cached) = cached_update_check(is_beta_channel) {
-            debug!("Update check: serving cached GitHub release result");
+            debug!("Update check: serving cached update result");
             return Ok(cached);
         }
     }
 
     let current_version = app_handle.package_info().version.to_string();
+    let channel = if is_beta_channel { "Beta" } else { "Stable" };
+
+    // 1. Primary source: Cloudflare R2 CDN (`https://cdn.vapourclient.bond/launcher-version.json`)
+    match fetch_cdn_manifest_update(&current_version, is_beta_channel).await {
+        Ok(cdn_update) => {
+            if let Some(ref update) = cdn_update {
+                info!(
+                    "[Updater] CDN update {} available (current {}, channel {}, url {})",
+                    update.version, current_version, channel, update.download_url
+                );
+            } else {
+                info!(
+                    "[Updater] Up to date with CDN (current {}, channel {})",
+                    current_version, channel
+                );
+            }
+            remember_update_check(is_beta_channel, cdn_update.clone());
+            return Ok(cdn_update);
+        }
+        Err(cdn_err) => {
+            debug!(
+                "[Updater] CDN manifest unavailable ({}); falling back to GitHub Releases",
+                cdn_err
+            );
+        }
+    }
+
+    // 2. Fallback source: GitHub Releases API
     let releases_url = std::env::var("VAPOUR_UPDATE_RELEASES_URL")
         .unwrap_or_else(|_| DEFAULT_GITHUB_RELEASES_URL.to_string());
-    let channel = if is_beta_channel { "Beta" } else { "Stable" };
 
     trace!(
         "[Updater] Checking GitHub releases for updates (current {}, channel {})",

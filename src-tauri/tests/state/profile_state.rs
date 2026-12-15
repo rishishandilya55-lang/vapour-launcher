@@ -422,6 +422,7 @@ fn adding_a_field_to_profile_must_break_this_test() {
         modpack_info: _,
         preferred_account_id: _,
         playtime_seconds: _,
+        use_vapour_client: _,
         extra: _,
     } = profile;
 }

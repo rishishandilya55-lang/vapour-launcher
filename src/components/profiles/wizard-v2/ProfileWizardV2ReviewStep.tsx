@@ -16,6 +16,7 @@ import { useKnownProfileGroups } from "../../../hooks/useKnownProfileGroups";
 import { formatRelativeTime } from "../../../utils/format-relative-time";
 import { parseErrorMessage } from "../../../utils/error-utils";
 import { logError } from "../../../utils/logging-utils";
+import { isVapourSupportedTarget } from "../../../utils/vapour-compatibility";
 import {
   DEFAULT_IMPORT_SELECTION,
   selectionFromBuckets,
@@ -64,13 +65,16 @@ export function ProfileWizardV2ReviewStep({
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState(target.name);
   const [group, setGroup] = useState("");
-  const [useNoriskPack, setUseNoriskPack] = useState(false);
+  const [useVapourClient, setUseVapourClient] = useState(false);
   const [selection, setSelection] = useState<ImportSelection>(DEFAULT_IMPORT_SELECTION);
+
+  const supportsVapour = isVapourSupportedTarget(preview?.gameVersion, preview?.loader);
 
   useEffect(() => {
     let cancelled = false;
     setPreview(null);
     setError(null);
+    setUseVapourClient(false);
 
     LauncherImportService.previewExternalInstance(
       target.launcher,
@@ -84,7 +88,7 @@ export function ProfileWizardV2ReviewStep({
         setName(loaded.suggestedName);
         setGroup(loaded.suggestedGroup ?? "");
         setSelection(selectionFromBuckets(loaded.buckets));
-        setUseNoriskPack(loaded.noriskPack.preselected);
+        setUseVapourClient(false);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -121,8 +125,8 @@ export function ProfileWizardV2ReviewStep({
             name: trimmedName,
             group: group.trim(),
             selection,
-            noriskPackId: useNoriskPack ? preview?.noriskPack.packId : undefined,
-            clearNoriskPack: !useNoriskPack,
+            clearNoriskPack: true,
+            useVapourClient: supportsVapour ? useVapourClient : false,
           })
         }
         disabled={busy || !preview || !trimmedName}
@@ -197,12 +201,15 @@ export function ProfileWizardV2ReviewStep({
               onChange={setSelection}
             />
 
-            <Checkbox
-              label={t("profiles.import.norisk_toggle_title")}
-              checked={useNoriskPack}
-              onChange={(event) => setUseNoriskPack(event.target.checked)}
-              size="lg"
-            />
+            {supportsVapour && (
+              <Checkbox
+                label="Include Vapour Client (1.21.4 Fabric)"
+                checked={useVapourClient}
+                onChange={(event) => setUseVapourClient(event.target.checked)}
+                description="Adds vapour-1.21.4.jar while preserving modpack dependencies. Leave unchecked to run the instance untouched."
+                size="lg"
+              />
+            )}
 
             {(preview.warnings.length > 0 || preview.alreadyImportedAt) && (
               <div className="space-y-1.5 rounded-lg border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3">

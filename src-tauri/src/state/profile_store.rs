@@ -127,6 +127,7 @@ pub fn row_to_profile(row: &sqlx::sqlite::SqliteRow) -> Result<Profile> {
         modpack_info: json_option(row.get("modpack_info"), "modpack info"),
         preferred_account_id: parse_optional_uuid(row.get("preferred_account_id")),
         playtime_seconds: row.get::<i64, _>("playtime_seconds").max(0) as u64,
+        use_vapour_client: row.get::<Option<i64>, _>("use_vapour_client").map(|v| v != 0),
         extra: json_into(&row.get::<String, _>("extra"), "extra profile keys"),
     })
 }
@@ -619,10 +620,10 @@ async fn write_profile_row(
             state, selected_norisk_pack_id, source_standard_profile_id, group_name,
             use_shared_minecraft_folder, is_standard_version, description,
             preferred_account_id, playtime_seconds, settings, banner, background,
-            norisk_information, modpack_info, extra, updated_at
+            norisk_information, modpack_info, extra, updated_at, use_vapour_client
         ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-            ?18, ?19, ?20, ?21, ?22, ?23, ?24
+            ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25
         )
         ON CONFLICT (id) DO UPDATE SET
             name = excluded.name,
@@ -647,7 +648,8 @@ async fn write_profile_row(
             norisk_information = excluded.norisk_information,
             modpack_info = excluded.modpack_info,
             extra = excluded.extra,
-            updated_at = excluded.updated_at
+            updated_at = excluded.updated_at,
+            use_vapour_client = excluded.use_vapour_client
         "#,
     )
     .bind(&id)
@@ -674,6 +676,7 @@ async fn write_profile_row(
     .bind(profile.modpack_info.as_ref().map(json_of).transpose()?)
     .bind(json_of(&profile.extra)?)
     .bind(Utc::now().timestamp_millis())
+    .bind(profile.use_vapour_client.map(|b| if b { 1i64 } else { 0i64 }))
     .execute(&mut **tx)
     .await?;
 

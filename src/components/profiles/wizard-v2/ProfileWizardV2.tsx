@@ -174,6 +174,7 @@ export function ProfileWizardV2({
     memoryMaxMb: number;
     selectedNoriskPackId: string | null;
     use_shared_minecraft_folder?: boolean;
+    use_vapour_client?: boolean | null;
     chosenIcon: ChosenIcon;
   }) => {
     const { createProfile } = useProfileStore.getState();
@@ -185,6 +186,7 @@ export function ProfileWizardV2({
       loader_version: profileData.loaderVersion || undefined,
       selected_norisk_pack_id: profileData.selectedNoriskPackId || undefined,
       use_shared_minecraft_folder: profileData.use_shared_minecraft_folder,
+      use_vapour_client: profileData.use_vapour_client,
     };
 
     const creationPromise = async () => {

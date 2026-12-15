@@ -152,6 +152,7 @@ export interface LauncherConfig {
   version: number; // u32
   is_experimental: boolean;
   auto_check_updates: boolean;
+  auto_install_updates?: boolean;
   concurrent_downloads: number; // usize
   enable_discord_presence: boolean;
   check_beta_channel: boolean; // Added from Rust struct

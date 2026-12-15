@@ -1285,6 +1285,7 @@ async fn real_profiles_read_through_cost() {
                     background: p.background.clone(),
                     norisk_information: p.norisk_information.clone(),
                     modpack_info: p.modpack_info.clone(),
+                    use_vapour_client: p.use_vapour_client,
                     extra: p.extra.clone(),
                     ..*p
                 };

@@ -1,5 +1,6 @@
 use noriskclient_launcher_v3_lib::utils::updater_utils::{
-    parse_release_version, select_best_update, select_release_asset, GitHubAsset, GitHubRelease,
+    parse_cdn_manifest_update, parse_release_version, select_best_update, select_release_asset,
+    GitHubAsset, GitHubRelease, DEFAULT_CDN_MANIFEST_URL,
 };
 
 fn asset(name: &str) -> GitHubAsset {
@@ -81,4 +82,94 @@ fn picks_newest_valid_release_for_channel() {
 
     // Up to date returns None
     assert!(select_best_update(&releases, "0.6.33", false, "windows", "x86_64").is_none());
+}
+
+#[test]
+fn parses_cdn_manifest_json_and_defaults() {
+    assert_eq!(
+        DEFAULT_CDN_MANIFEST_URL,
+        "https://cdn.vapourclient.bond/launcher-version.json"
+    );
+
+    // Version-only JSON resolves default CDN asset URLs per OS
+    let minimal = r#"{ "version": "0.6.33", "notes": "CDN release" }"#;
+    let linux_update = parse_cdn_manifest_update(
+        minimal,
+        "0.6.32",
+        false,
+        "linux",
+        "x86_64",
+        "https://cdn.vapourclient.bond",
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(linux_update.version, "0.6.33");
+    assert_eq!(
+        linux_update.download_url,
+        "https://cdn.vapourclient.bond/VapourLauncher-Linux-Portable-x86_64.AppImage"
+    );
+    assert_eq!(linux_update.body.as_deref(), Some("CDN release"));
+
+    // Explicit URLs and beta version respected
+    let full = r#"{
+        "version": "0.6.33",
+        "beta_version": "0.6.34-beta.1",
+        "windows": "/custom/Vapour-Setup.exe"
+    }"#;
+    let win_stable = parse_cdn_manifest_update(
+        full,
+        "0.6.32",
+        false,
+        "windows",
+        "x86_64",
+        "https://cdn.vapourclient.bond",
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(win_stable.version, "0.6.33");
+    assert_eq!(
+        win_stable.download_url,
+        "https://cdn.vapourclient.bond/custom/Vapour-Setup.exe"
+    );
+
+    let win_beta = parse_cdn_manifest_update(
+        full,
+        "0.6.33",
+        true,
+        "windows",
+        "x86_64",
+        "https://cdn.vapourclient.bond",
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(win_beta.version, "0.6.34-beta.1");
+    assert!(win_beta.is_prerelease);
+
+    // Same or older version returns Ok(None)
+    assert!(parse_cdn_manifest_update(
+        minimal,
+        "0.6.33",
+        false,
+        "linux",
+        "x86_64",
+        "https://cdn.vapourclient.bond",
+    )
+    .unwrap()
+    .is_none());
+
+    // Plain-text version also works
+    let plain = parse_cdn_manifest_update(
+        "0.6.35\n",
+        "0.6.32",
+        false,
+        "macos",
+        "aarch64",
+        "https://cdn.vapourclient.bond",
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        plain.download_url,
+        "https://cdn.vapourclient.bond/VapourLauncher-MacOS-arm64.dmg"
+    );
 }

@@ -765,6 +765,7 @@ pub async fn handle_noriskpack_file_paths<R: tauri::Runtime>(
                     None,
                     None,
                     None,
+                    None,
                 )
                 .await
                 {

@@ -18,6 +18,7 @@ import { ImportOriginPanel } from "../profiles/import/ImportOriginPanel";
 import { useImportConfirmStore } from "../../store/import-confirm-store";
 import { useKnownProfileGroups } from "../../hooks/useKnownProfileGroups";
 import { runPackImport } from "../../utils/pack-import";
+import { isVapourSupportedTarget } from "../../utils/vapour-compatibility";
 
 export function ImportPackConfirmModal() {
   const { t } = useTranslation();
@@ -26,18 +27,21 @@ export function ImportPackConfirmModal() {
   const [isImporting, setIsImporting] = useState(false);
   const [name, setName] = useState("");
   const [group, setGroup] = useState("");
-  const [useNoriskPack, setUseNoriskPack] = useState(false);
+  const [useVapourClient, setUseVapourClient] = useState(false);
+
+  const supportsVapour = isVapourSupportedTarget(preview?.gameVersion, preview?.loader);
 
   useEffect(() => {
     if (!isOpen) {
       setName("");
       setGroup("");
+      setUseVapourClient(false);
       return;
     }
     if (preview) {
       setName(preview.profileName ?? "");
       setGroup(preview.group ?? "");
-      setUseNoriskPack(preview.noriskPack.preselected);
+      setUseVapourClient(false);
     }
   }, [isOpen, preview]);
 
@@ -56,8 +60,8 @@ export function ImportPackConfirmModal() {
     const newProfileId = await runPackImport(target, {
       name: trimmedName,
       group: group.trim(),
-      noriskPackId: useNoriskPack ? preview?.noriskPack.packId : undefined,
-      clearNoriskPack: !useNoriskPack,
+      clearNoriskPack: true,
+      useVapourClient: supportsVapour ? useVapourClient : false,
     });
     setIsImporting(false);
     if (newProfileId) {
@@ -131,12 +135,17 @@ export function ImportPackConfirmModal() {
               </div>
             </div>
 
-            <Checkbox
-              label={t("profiles.import.norisk_toggle_title")}
-              checked={useNoriskPack}
-              onChange={(event) => setUseNoriskPack(event.target.checked)}
-              size="lg"
-            />
+            {supportsVapour && (
+              <div className="space-y-1">
+                <Checkbox
+                  label="Include Vapour Client (1.21.4 Fabric)"
+                  checked={useVapourClient}
+                  onChange={(event) => setUseVapourClient(event.target.checked)}
+                  description="Adds vapour-1.21.4.jar while preserving modpack dependencies. Leave unchecked to run the modpack untouched."
+                  size="lg"
+                />
+              </div>
+            )}
 
             <ImportTrustWarning />
 

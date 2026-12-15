@@ -236,6 +236,7 @@ export interface Profile {
   preferred_account_id: string | null;
   playtime_seconds?: number;
   sync_pack_ids: string[];
+  use_vapour_client?: boolean | null;
 }
 
 export interface ProfileGroup {
@@ -262,6 +263,7 @@ export interface CreateProfileParams {
   loader_version?: string;
   selected_norisk_pack_id?: string;
   use_shared_minecraft_folder?: boolean;
+  use_vapour_client?: boolean | null;
 }
 
 export interface ProfileSettingsPatch {
@@ -292,6 +294,7 @@ export interface ProfilePatch {
   norisk_information?: NoriskInformation | null;
   preferred_account_id?: string | null;
   background?: CardBackground | null;
+  use_vapour_client?: boolean | null;
 }
 
 export interface CopyProfileParams {

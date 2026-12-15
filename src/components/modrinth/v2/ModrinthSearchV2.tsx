@@ -84,6 +84,11 @@ import { useThemeStore } from '../../../store/useThemeStore';
 import { handleIrisCheckAndShowModal } from '../../../utils/iris-detection.tsx';
 import { parseErrorMessage } from "../../../utils/error-utils";
 import { useTranslation } from "react-i18next";
+import { askVapourClientInclusion } from '../../modals/VapourClientPromptModal';
+import {
+  isUnifiedVersionVapourSupported,
+  isVapourSupportedTarget,
+} from '../../../utils/vapour-compatibility';
 
 // Remove any other stray imports of uninstallContentFromProfile below this point
 
@@ -2029,6 +2034,57 @@ export function ModrinthSearchV2({
     }));
   };
 
+  const resolveModpackVapourChoice = async (
+    title: string,
+    version?: Partial<UnifiedVersion> | null,
+    key?: string,
+  ): Promise<{ cancelled: boolean; choice: boolean | undefined }> => {
+    if (!isUnifiedVersionVapourSupported(version)) {
+      return { cancelled: false, choice: undefined };
+    }
+    const picked = await askVapourClientInclusion(showModal, hideModal, {
+      modalId: `vapour-modpack-choice-${key ?? title}`,
+      subjectName: title,
+      isModpack: true,
+      allowCancel: true,
+    });
+    if (picked === null) {
+      return { cancelled: true, choice: undefined };
+    }
+    return { cancelled: false, choice: picked };
+  };
+
+  const applyOrPromptProfileVapourChoice = async (
+    newProfileId: string,
+    preselectedChoice: boolean | undefined,
+  ) => {
+    if (preselectedChoice !== undefined) {
+      await useProfileStore
+        .getState()
+        .patchProfile(newProfileId, { use_vapour_client: preselectedChoice });
+      return;
+    }
+    const createdProfile = await useProfileStore
+      .getState()
+      .getProfile(newProfileId)
+      .catch(() => null);
+    if (
+      createdProfile &&
+      !createdProfile.is_standard_version &&
+      isVapourSupportedTarget(createdProfile.game_version, createdProfile.loader)
+    ) {
+      const picked = await askVapourClientInclusion(showModal, hideModal, {
+        modalId: `vapour-modpack-post-${newProfileId}`,
+        subjectName: createdProfile.name,
+        isModpack: true,
+        allowCancel: false,
+      });
+      await useProfileStore
+        .getState()
+        .patchProfile(newProfileId, { use_vapour_client: Boolean(picked) });
+    }
+  };
+
   const handleInstallModpackAsProfile = async (project: UnifiedModSearchResult | any) => {
     if (project.project_type !== 'modpack') {
       toast.error(t('content.install.modpack_handler_warning'));
@@ -2069,6 +2125,16 @@ export function ModrinthSearchV2({
       if (!latestVersion || !latestVersion.files || latestVersion.files.length === 0) { throw new Error(t('content.install.modpack_no_files')); }
       const primaryFile = latestVersion.files.find(f => f.primary) || latestVersion.files[0];
       if (!primaryFile) { throw new Error(t('content.install.no_primary_file', { title: project.title })); }
+
+      const { cancelled, choice: vapourChoice } = await resolveModpackVapourChoice(
+        project.title,
+        latestVersion,
+        project.project_id,
+      );
+      if (cancelled) {
+        toast.dismiss(toastId);
+        return;
+      }
 
       const fileName = primaryFile.filename || project.title || "modpack";
 
@@ -2132,6 +2198,8 @@ export function ModrinthSearchV2({
         progressUnlisten = null;
       }
 
+      await applyOrPromptProfileVapourChoice(newProfileId, vapourChoice);
+
       toast.success(t('content.install.modpack_success', { title: project.title }), { id: toastId, duration: 3000 });
 
       try {
@@ -2187,6 +2255,7 @@ export function ModrinthSearchV2({
 
     const primaryFile = version.files.find(f => f.primary) || version.files[0];
     if (!primaryFile) {
+      setInstallingModpackVersion(prev => ({ ...prev, [version.id]: false }));
       toast.error(t('content.install.no_primary_file_version'));
       return;
     }
@@ -2194,6 +2263,15 @@ export function ModrinthSearchV2({
     const fileName = primaryFile.filename || project.title || "modpack";
 
     try {
+      const { cancelled, choice: vapourChoice } = await resolveModpackVapourChoice(
+        project.title,
+        version,
+        version.id,
+      );
+      if (cancelled) {
+        return;
+      }
+
       // Set up event listener for progress updates
       progressUnlisten = await listen<EventPayload>("state_event", (progressEvent) => {
         const progressPayload = progressEvent.payload;
@@ -2253,6 +2331,8 @@ export function ModrinthSearchV2({
         progressUnlisten();
         progressUnlisten = null;
       }
+
+      await applyOrPromptProfileVapourChoice(newProfileId, vapourChoice);
 
       toast.success(t('content.install.modpack_version_success', { title: project.title, version: version.version_number }), { id: toastId, duration: 3000 });
 

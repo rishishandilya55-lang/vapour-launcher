@@ -16,6 +16,7 @@ export interface LauncherImportOverrides {
   selection: ImportSelection;
   noriskPackId?: string;
   clearNoriskPack?: boolean;
+  useVapourClient?: boolean;
 }
 
 export async function runLauncherInstanceImport(
@@ -62,6 +63,15 @@ export async function runLauncherInstanceImport(
 
   if (profileId) {
     useLauncherImportStore.getState().markImported(target.instanceDir, profileId);
+    if (overrides.useVapourClient !== undefined) {
+      try {
+        await useProfileStore
+          .getState()
+          .patchProfile(profileId, { use_vapour_client: overrides.useVapourClient });
+      } catch (err) {
+        console.warn("[LauncherImport] Failed to save use_vapour_client:", err);
+      }
+    }
   }
 
   return profileId;

@@ -16,4 +16,5 @@ mod player_skin;
 mod share_details;
 mod temp_profile;
 mod twitch_auth;
+mod vapour_modpack;
 mod wishlist;

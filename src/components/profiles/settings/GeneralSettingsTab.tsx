@@ -17,6 +17,7 @@ import { ToggleSwitch } from "../../ui/ToggleSwitch";
 import { ProfileIcon } from "../ProfileIcon";
 import { logError } from "../../../utils/logging-utils";
 import { Chip, Section, SectionButton } from "./SettingsSection";
+import { isVapourSupportedTarget } from "../../../utils/vapour-compatibility";
 import { CardBackgroundPicker } from "../CardBackgroundPicker";
 import { CardBackgroundLayer } from "../ProfileCardBackdrop";
 
@@ -149,6 +150,20 @@ export function GeneralSettingsTab({ profile, editedProfile, updateProfile, onRe
           />
         }
       />
+
+      {!locked && isVapourSupportedTarget(profile.game_version, profile.loader) && (
+        <Section
+          title="Include Vapour Client (1.21.4 Fabric)"
+          description="Adds vapour-1.21.4.jar while preserving modpack-pinned dependencies. Disable to run mods untouched."
+          aside={
+            <ToggleSwitch
+              checked={editedProfile.use_vapour_client === true}
+              onChange={(checked) => updateProfile({ use_vapour_client: checked })}
+              size="sm"
+            />
+          }
+        />
+      )}
 
       <Section title={t("profiles.settings.quickPlayPath")} description={t("profiles.settings.quickPlayDescription")}>
         <SearchStyleInput

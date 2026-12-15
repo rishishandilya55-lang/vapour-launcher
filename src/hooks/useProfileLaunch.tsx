@@ -19,6 +19,8 @@ import { openLoginRequiredPrompt, requireMinecraftAccount } from "../lib/require
 import { useProfileStore } from "../store/profile-store";
 import { launchFailureAction } from "../lib/launch-failure";
 import { translateApiError } from "../utils/nrc-error-translations";
+import { askVapourClientInclusion } from "../components/modals/VapourClientPromptModal";
+import { isVapourSupportedTarget } from "../utils/vapour-compatibility";
 
 interface UseProfileLaunchOptions {
   profileId: string;
@@ -296,6 +298,29 @@ export function useProfileLaunch(options: UseProfileLaunchOptions) {
     try {
       if (!hasAccountOrPrompt(() => handleLaunch())) return;
       if (!(await ensureSyncConfirmed())) return;
+
+      const liveProfile =
+        useProfileStore.getState().profiles.find((p) => p.id === profileId) ??
+        (await getProfile(profileId).catch(() => null));
+      if (
+        liveProfile &&
+        !liveProfile.is_standard_version &&
+        isVapourSupportedTarget(liveProfile.game_version, liveProfile.loader) &&
+        liveProfile.use_vapour_client == null
+      ) {
+        const includeVapour = await askVapourClientInclusion(showModal, hideModal, {
+          modalId: `vapour-opt-in-${profileId}`,
+          subjectName: liveProfile.name,
+          isModpack: Boolean(liveProfile.modpack_info),
+          allowCancel: true,
+        });
+        if (includeVapour === null) {
+          return;
+        }
+        await useProfileStore
+          .getState()
+          .patchProfile(profileId, { use_vapour_client: includeVapour });
+      }
 
       // Check if migration is needed
       try {

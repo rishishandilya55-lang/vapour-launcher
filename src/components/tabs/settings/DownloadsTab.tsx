@@ -178,8 +178,8 @@ export function DownloadsTab() {
       >
         <SettingRow
           label="Check for launcher updates"
-          description="Look for a new launcher build on start."
-          searchKeywords={kw("update", "updates", "auto")}
+          description="Check cdn.vapourclient.bond/launcher-version.json on start and in the background."
+          searchKeywords={kw("update", "updates", "auto", "cdn")}
           disabled={saving}
         >
           <ToggleSwitch
@@ -188,6 +188,22 @@ export function DownloadsTab() {
               tempConfig && setTempConfig({ ...tempConfig, auto_check_updates: checked })
             }
             disabled={saving}
+            size="md"
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="Auto-install updates"
+          description="Automatically download and apply newer launcher builds when detected."
+          searchKeywords={kw("update", "auto", "install", "download")}
+          disabled={saving || !tempConfig?.auto_check_updates}
+        >
+          <ToggleSwitch
+            checked={tempConfig?.auto_install_updates ?? true}
+            onChange={(checked) =>
+              tempConfig && setTempConfig({ ...tempConfig, auto_install_updates: checked })
+            }
+            disabled={saving || !tempConfig?.auto_check_updates}
             size="md"
           />
         </SettingRow>

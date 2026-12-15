@@ -7,11 +7,8 @@ import { StatusMessage } from "../../ui/StatusMessage";
 import { useThemeStore } from "../../../store/useThemeStore";
 import { SearchStyleInput } from "../../ui/Input";
 import { RangeSlider } from "../../ui/RangeSlider";
-import { Card } from "../../ui/Card";
 import { Checkbox } from "../../ui/Checkbox";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { NoriskModEntryDefinition } from "../../../types/noriskPacks";
-import { loadPacks, usePacks } from "../../../hooks/usePacks";
 import { useTranslation } from "react-i18next";
 import { useGlobalModal } from "../../../hooks/useGlobalModal";
 import { IconPicker, type ChosenIcon } from "../IconPicker";
@@ -20,6 +17,7 @@ import { getRandomBlockIcon } from "../../../data/block-icons";
 import { getDefaultMemoryMaxMb, getSystemRamMb } from "../../../services/profile-service";
 import { logError } from "../../../utils/logging-utils";
 import { parseErrorMessage } from "../../../utils/error-utils";
+import { isVapourSupportedTarget } from "../../../utils/vapour-compatibility";
 
 const forbiddenChars = /[<>:"/\\|?*]/g;
 const forbiddenTrailing = /[ .]$/;
@@ -36,6 +34,7 @@ interface ProfileWizardV2Step3Props {
         memoryMaxMb: number;
         selectedNoriskPackId: string | null;
         use_shared_minecraft_folder?: boolean;
+        use_vapour_client?: boolean | null;
         chosenIcon: ChosenIcon;
     }) => void;
     selectedMinecraftVersion: string;
@@ -62,10 +61,8 @@ export function ProfileWizardV2Step3({
     const [memoryMaxMb, setMemoryMaxMb] = useState<number>(0);
     const [systemRamMb, setSystemRamMb] = useState<number>(16384);
     const [recommendedRam, setRecommendedRam] = useState<number>(0);
-    const [selectedNoriskPackId, setSelectedNoriskPackId] = useState<string | null>(null);
-    const { packs: noriskPacks, loading: packsLoading } = usePacks();
-    const [packCompatibilityWarning, setPackCompatibilityWarning] = useState<string | null>(null);
-    const [showYellowWarning, setShowYellowWarning] = useState(false);
+    const supportsVapour = isVapourSupportedTarget(selectedMinecraftVersion, selectedLoader);
+    const [useVapourClient, setUseVapourClient] = useState<boolean>(supportsVapour);
     const [useSharedMinecraftFolder, setUseSharedMinecraftFolder] = useState(
         defaultGroup && defaultGroup.toLowerCase() !== "modpacks"
     ); // Default to true when group exists and is not "modpacks"
@@ -110,17 +107,8 @@ export function ProfileWizardV2Step3({
         );
     }, [defaultGroup]);
 
-    const [checkingCompatibility, setCheckingCompatibility] = useState(false);
     const [creating, setCreating] = useState(false);
     const [error, setError] = useState<string | null>(null);
-
-    const defaultNoriskPackId = noriskPacks["norisk-prod"]
-        ? "norisk-prod"
-        : Object.keys(noriskPacks)[0] ?? null;
-
-    useEffect(() => {
-        if (defaultNoriskPackId) setSelectedNoriskPackId(defaultNoriskPackId);
-    }, [defaultNoriskPackId]);
 
     const getLoaderDisplayName = (loader: ModLoader) => {
         const names = {
@@ -136,71 +124,6 @@ export function ProfileWizardV2Step3({
     const handleMemoryChange = (value: number) => {
         setMemoryMaxMb(value);
     };
-
-
-    // Check pack compatibility when selection changes
-    useEffect(() => {
-        const checkPackCompatibility = async () => {
-            if (!selectedNoriskPackId || selectedNoriskPackId === "") {
-                setPackCompatibilityWarning(null);
-                setShowYellowWarning(false);
-                return;
-            }
-
-            setCheckingCompatibility(true);
-            setPackCompatibilityWarning(null);
-            setShowYellowWarning(false);
-
-            try {
-                // Get resolved packs with all mods
-                const resolvedPacks = { packs: await loadPacks() };
-
-                // Check if the selected pack has NoRisk Client mods for this version/loader
-                const selectedPack = resolvedPacks.packs[selectedNoriskPackId];
-
-                if (!selectedPack) {
-                    setShowYellowWarning(true);
-                    return;
-                }
-
-                // Get the mods in the pack
-                const mods = selectedPack.mods || [];
-
-                // Check if any NoRisk Client mod exists and is compatible with the selected version/loader
-                const hasCompatibleNoRiskClient = mods.some((mod: NoriskModEntryDefinition) => {
-                    // Check if this is a NoRisk Client mod
-                    if (mod.id === "noriskclient-client" || mod.id === "nrc-client") {
-                        // Check if it has compatibility for the selected version and loader
-                        const versionCompat = mod.compatibility?.[selectedMinecraftVersion];
-                        const loaderCompat = versionCompat?.[selectedLoader];
-                        console.log(`Checking mod ${mod.id} compatibility:`, {
-                            version: selectedMinecraftVersion,
-                            loader: selectedLoader,
-                            versionCompat,
-                            loaderCompat,
-                            hasCompat: !!loaderCompat
-                        });
-                        return !!loaderCompat; // Returns true if compatibility exists
-                    }
-                    return false;
-                });
-
-                console.log("Pack mods for", selectedNoriskPackId, selectedMinecraftVersion, selectedLoader, ":", mods);
-                console.log("Has compatible NoRisk Client:", hasCompatibleNoRiskClient);
-
-                if (!hasCompatibleNoRiskClient) {
-                    setShowYellowWarning(true);
-                }
-            } catch (err) {
-                console.warn("Failed to check pack compatibility:", err);
-                setShowYellowWarning(true);
-            } finally {
-                setCheckingCompatibility(false);
-            }
-        };
-
-        checkPackCompatibility();
-    }, [selectedNoriskPackId, selectedMinecraftVersion, selectedLoader]);
 
     // Auto-generate profile name based on loader and minecraft version
     useEffect(() => {
@@ -239,8 +162,9 @@ export function ProfileWizardV2Step3({
                 loader: selectedLoader,
                 loaderVersion: selectedLoaderVersion,
                 memoryMaxMb: effectiveMemoryMaxMb,
-                selectedNoriskPackId: selectedNoriskPackId,
+                selectedNoriskPackId: null,
                 use_shared_minecraft_folder: useSharedMinecraftFolder,
+                use_vapour_client: supportsVapour ? useVapourClient : false,
                 chosenIcon: chosenIcon
             });
         } catch (err) {
@@ -367,55 +291,20 @@ export function ProfileWizardV2Step3({
                     />
                 </div>
 
-                {/* NoRisk Client features */}
+                {/* Vapour Client integration (1.21.4 Fabric only) */}
                 <div className="space-y-2">
                     <Checkbox
-                        label={t('profiles.wizard.useNrcFeatures')}
-                        checked={Boolean(selectedNoriskPackId)}
-                        onChange={(event) =>
-                            setSelectedNoriskPackId(
-                                event.target.checked ? defaultNoriskPackId : null,
-                            )
-                        }
+                        label="Include Vapour Client (1.21.4 Fabric)"
+                        checked={supportsVapour ? useVapourClient : false}
+                        onChange={(event) => setUseVapourClient(event.target.checked)}
                         size="lg"
-                        disabled={packsLoading || !defaultNoriskPackId}
+                        disabled={!supportsVapour}
                     />
-
-                    {showYellowWarning ? (
-                        <p className="text-sm text-yellow-400 font-minecraft">
-                            {t('profiles.wizard.nrcIncompatibleWarning')}
-                        </p>
-                    ) : (
-                        <p className="text-sm text-white/50 font-minecraft">
-                            {t('profiles.wizard.noriskPackDescription')}
-                        </p>
-                    )}
-
-                    {checkingCompatibility && (
-                        <div className="flex items-center gap-2 text-white/70">
-                            <Icon icon="svg-spinners:ring-resize" className="w-4 h-4" />
-                            <span className="text-sm font-minecraft">
-                                {t('profiles.wizard.checkingCompatibility')}
-                            </span>
-                        </div>
-                    )}
-
-                    {packCompatibilityWarning && (
-                        <Card
-                            variant="flat"
-                            className="p-3 bg-red-900/20 border border-red-500/30"
-                        >
-                            <div className="flex items-start gap-2">
-                                <Icon
-                                    icon="solar:danger-triangle-bold"
-                                    className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5"
-                                />
-                                <p className="text-xs text-red-300 font-minecraft">
-                                    {packCompatibilityWarning}
-                                </p>
-                            </div>
-                        </Card>
-                    )}
+                    <p className="text-sm text-white/50 font-minecraft">
+                        {supportsVapour
+                            ? "Injects vapour-1.21.4.jar and required dependencies. Uncheck for plain Fabric."
+                            : "Vapour Client currently only supports Minecraft 1.21.4 (Fabric)."}
+                    </p>
                 </div>
             </div>
         );

@@ -153,6 +153,7 @@ export async function importProfileByPath(
   groupOverride?: string,
   noriskPackId?: string,
   clearNoriskPack?: boolean,
+  useVapourClient?: boolean,
 ): Promise<string> {
   return invoke<string>("import_profile", {
     filePathStr,
@@ -161,6 +162,7 @@ export async function importProfileByPath(
     groupOverride,
     noriskPackId,
     clearNoriskPack,
+    useVapourClient,
   });
 }
 

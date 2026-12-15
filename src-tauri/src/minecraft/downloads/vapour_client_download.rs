@@ -2,6 +2,7 @@ use crate::config::{ProjectDirsExt, HTTP_CLIENT, LAUNCHER_DIRECTORY};
 use crate::error::{AppError, Result};
 use crate::integrations::modrinth::{self, ModrinthFile, ModrinthVersion, ModrinthVersionType};
 use crate::state::event_state::{EventPayload, EventType};
+use crate::state::profile_state::{Mod, ModSource, Profile};
 use crate::state::state_manager::State;
 use crate::utils::download_utils::{DownloadConfig, DownloadUtils};
 use crate::utils::file_utils::write_atomic;
@@ -26,6 +27,8 @@ pub const VAPOUR_LOADER: &str = "fabric";
 
 pub const FABRIC_API_PROJECT_ID: &str = "P7dR8mSH";
 pub const OWO_LIB_PROJECT_ID: &str = "ccKDOlHs";
+pub const FABRIC_API_CF_PROJECT_ID: &str = "306612";
+pub const OWO_LIB_CF_PROJECT_ID: &str = "532610";
 
 const VAPOUR_CACHE_DIR: &str = "vapour_cache";
 const VAPOUR_META_FILENAME: &str = "vapour-1.21.4.meta.json";
@@ -94,6 +97,112 @@ struct InstanceManagedState {
 pub struct PreparedVapourMods {
     pub installed_filenames: Vec<String>,
     pub excluded_project_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ExistingVapourDeps {
+    pub has_fabric_api: bool,
+    pub has_owo_lib: bool,
+}
+
+fn is_fabric_api_filename(filename: &str) -> bool {
+    let lower = filename.to_ascii_lowercase();
+    lower.ends_with(".jar")
+        && (lower.starts_with("fabric-api-") || lower == "fabric-api.jar")
+}
+
+fn is_owo_lib_filename(filename: &str) -> bool {
+    let lower = filename.to_ascii_lowercase();
+    lower.ends_with(".jar")
+        && (lower.starts_with("owo-lib-")
+            || lower.starts_with("owo_lib-")
+            || lower == "owo-lib.jar")
+}
+
+fn classify_mod_entry(entry: &Mod) -> ExistingVapourDeps {
+    if !entry.enabled {
+        return ExistingVapourDeps::default();
+    }
+
+    let mut found = ExistingVapourDeps::default();
+    match &entry.source {
+        ModSource::Modrinth {
+            project_id,
+            file_name,
+            ..
+        } => {
+            if project_id == FABRIC_API_PROJECT_ID || is_fabric_api_filename(file_name) {
+                found.has_fabric_api = true;
+            }
+            if project_id == OWO_LIB_PROJECT_ID || is_owo_lib_filename(file_name) {
+                found.has_owo_lib = true;
+            }
+        }
+        ModSource::CurseForge {
+            project_id,
+            file_name,
+            ..
+        } => {
+            if project_id == FABRIC_API_CF_PROJECT_ID || is_fabric_api_filename(file_name) {
+                found.has_fabric_api = true;
+            }
+            if project_id == OWO_LIB_CF_PROJECT_ID || is_owo_lib_filename(file_name) {
+                found.has_owo_lib = true;
+            }
+        }
+        ModSource::Local { file_name } => {
+            found.has_fabric_api |= is_fabric_api_filename(file_name);
+            found.has_owo_lib |= is_owo_lib_filename(file_name);
+        }
+        ModSource::Url {
+            file_name: Some(file_name),
+            ..
+        } => {
+            found.has_fabric_api |= is_fabric_api_filename(file_name);
+            found.has_owo_lib |= is_owo_lib_filename(file_name);
+        }
+        _ => {}
+    }
+
+    if let Some(override_name) = &entry.file_name_override {
+        found.has_fabric_api |= is_fabric_api_filename(override_name);
+        found.has_owo_lib |= is_owo_lib_filename(override_name);
+    }
+    found
+}
+
+/// Returns true when the profile uses the supported Minecraft/loader target (`1.21.4` + `fabric`).
+pub fn is_vapour_supported_profile(profile: &Profile) -> bool {
+    VapourClientDownloadService::is_vapour_target(
+        &profile.game_version,
+        profile.loader.as_str(),
+    )
+}
+
+/// Decides whether Vapour Client JAR should be injected into `profile`.
+/// Built-in standard Vapour profiles always opt in; user profiles and modpacks
+/// must explicitly opt in via `use_vapour_client == Some(true)` so modpacks run untouched by default.
+pub fn should_inject_vapour_client(profile: &Profile) -> bool {
+    is_vapour_supported_profile(profile)
+        && (profile.is_standard_version || profile.use_vapour_client == Some(true))
+}
+
+/// Detects whether `fabric-api` or `owo-lib` are already supplied by the profile or unmanaged `mods/` JARs.
+pub fn detect_existing_deps_from_profile(
+    profile: &Profile,
+    unmanaged_mod_filenames: &[String],
+) -> ExistingVapourDeps {
+    let mut deps = ExistingVapourDeps::default();
+    for entry in &profile.mods {
+        let hit = classify_mod_entry(entry);
+        deps.has_fabric_api |= hit.has_fabric_api;
+        deps.has_owo_lib |= hit.has_owo_lib;
+    }
+    for filename in unmanaged_mod_filenames {
+        deps.has_fabric_api |= is_fabric_api_filename(filename);
+        deps.has_owo_lib |= is_owo_lib_filename(filename);
+    }
+    deps
 }
 
 #[derive(Debug, Clone)]
@@ -179,11 +288,71 @@ impl VapourClientDownloadService {
         }
     }
 
+    /// Detects `fabric-api` / `owo-lib` already provided by the profile's mod list or
+    /// unmanaged override JARs in `<instance>/mods/` (excluding Vapour-managed files).
+    pub async fn detect_existing_deps(
+        profile: &Profile,
+        instance_dir: &Path,
+    ) -> ExistingVapourDeps {
+        let mods_dir = instance_dir.join("mods");
+        let managed = Self::read_managed_state(&mods_dir.join(INSTANCE_MANAGED_MARKER)).await;
+        let managed_set: HashSet<String> = managed.files.into_iter().collect();
+
+        let mut unmanaged_filenames = Vec::new();
+        if let Ok(mut entries) = fs::read_dir(&mods_dir).await {
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                let path = entry.path();
+                if !path.is_file() {
+                    continue;
+                }
+                let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if managed_set.contains(name) {
+                    continue;
+                }
+                if name.to_ascii_lowercase().starts_with("vapour-") {
+                    continue;
+                }
+                unmanaged_filenames.push(name.to_string());
+            }
+        }
+
+        detect_existing_deps_from_profile(profile, &unmanaged_filenames)
+    }
+
+    async fn read_managed_state(marker_path: &Path) -> InstanceManagedState {
+        if marker_path.exists() {
+            fs::read_to_string(marker_path)
+                .await
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default()
+        } else {
+            InstanceManagedState::default()
+        }
+    }
+
     /// Ensures `vapour-1.21.4.jar` (via R2 header check), `fabric-api` (`P7dR8mSH`),
     /// and `owo-lib` (`ccKDOlHs`) are cached, verified, and copied into `<instance>/mods/`.
     pub async fn prepare_for_instance(
         instance_dir: &Path,
         profile_id: Option<Uuid>,
+    ) -> Result<PreparedVapourMods> {
+        Self::prepare_for_instance_with_deps(
+            instance_dir,
+            profile_id,
+            ExistingVapourDeps::default(),
+        )
+        .await
+    }
+
+    /// Prepares `vapour-1.21.4.jar` plus only whichever required dependency (`fabric-api` / `owo-lib`)
+    /// is not already provided by the target profile or modpack.
+    pub async fn prepare_for_instance_with_deps(
+        instance_dir: &Path,
+        profile_id: Option<Uuid>,
+        existing_deps: ExistingVapourDeps,
     ) -> Result<PreparedVapourMods> {
         fs::create_dir_all(Self::cache_dir()).await?;
         fs::create_dir_all(Self::mod_cache_dir()).await?;
@@ -191,8 +360,21 @@ impl VapourClientDownloadService {
         Self::emit_progress(profile_id, "Checking Vapour Client update on Cloudflare R2...", 0.1).await;
         let client_jar_cache = Self::ensure_client_jar_cached().await?;
 
-        Self::emit_progress(profile_id, "Resolving 1.21.4 Fabric dependencies (fabric-api, owo-lib)...", 0.45).await;
-        let deps = Self::ensure_modrinth_deps_cached().await?;
+        let need_fabric_api = !existing_deps.has_fabric_api;
+        let need_owo_lib = !existing_deps.has_owo_lib;
+
+        let deps = if need_fabric_api || need_owo_lib {
+            Self::emit_progress(
+                profile_id,
+                "Resolving missing 1.21.4 Fabric dependencies...",
+                0.45,
+            )
+            .await;
+            Self::ensure_modrinth_deps_cached_for(need_fabric_api, need_owo_lib).await?
+        } else {
+            info!("[Vapour Deps] Modpack already provides fabric-api & owo-lib; skipping dependency injection");
+            Vec::new()
+        };
 
         Self::emit_progress(profile_id, "Syncing Vapour Client & dependencies to mods/...", 0.8).await;
         let mods_dir = instance_dir.join("mods");
@@ -202,24 +384,29 @@ impl VapourClientDownloadService {
             VAPOUR_CLIENT_JAR_FILENAME.to_string(),
             client_jar_cache,
         )];
+        let mut excluded_project_ids = Vec::new();
         for dep in &deps {
             desired_files.push((
                 dep.filename.clone(),
                 Self::mod_cache_dir().join(&dep.filename),
             ));
+            excluded_project_ids.push(dep.project_id.clone());
         }
 
-        Self::sync_files_to_mods_dir(&mods_dir, &desired_files).await?;
+        Self::sync_files_to_mods_dir(
+            &mods_dir,
+            &desired_files,
+            need_fabric_api,
+            need_owo_lib,
+        )
+        .await?;
 
         let installed_filenames = desired_files.into_iter().map(|(name, _)| name).collect();
         Self::emit_progress(profile_id, "Vapour Client & dependencies ready.", 1.0).await;
 
         Ok(PreparedVapourMods {
             installed_filenames,
-            excluded_project_ids: vec![
-                FABRIC_API_PROJECT_ID.to_string(),
-                OWO_LIB_PROJECT_ID.to_string(),
-            ],
+            excluded_project_ids,
         })
     }
 
@@ -516,16 +703,25 @@ impl VapourClientDownloadService {
         Ok(())
     }
 
-    async fn ensure_modrinth_deps_cached() -> Result<Vec<ResolvedModrinthDep>> {
-        let required = [
-            ("fabric-api", FABRIC_API_PROJECT_ID),
-            ("owo-lib", OWO_LIB_PROJECT_ID),
-        ];
+    async fn ensure_modrinth_deps_cached_for(
+        need_fabric_api: bool,
+        need_owo_lib: bool,
+    ) -> Result<Vec<ResolvedModrinthDep>> {
+        let mut required = Vec::new();
+        if need_fabric_api {
+            required.push(("fabric-api", FABRIC_API_PROJECT_ID));
+        }
+        if need_owo_lib {
+            required.push(("owo-lib", OWO_LIB_PROJECT_ID));
+        }
+        if required.is_empty() {
+            return Ok(Vec::new());
+        }
 
         let mut resolved = Vec::with_capacity(required.len());
         let mut live_fetch_failed = false;
 
-        for (slug, project_id) in required {
+        for &(slug, project_id) in &required {
             match Self::fetch_latest_modrinth_dep(slug, project_id).await {
                 Ok(dep) => {
                     let target_path = Self::mod_cache_dir().join(&dep.filename);
@@ -551,11 +747,20 @@ impl VapourClientDownloadService {
         }
 
         if !live_fetch_failed && resolved.len() == required.len() {
+            // Merge with any already-cached sibling dependency so the offline catalog stays populated.
+            let mut merged = Self::read_cached_deps()
+                .await
+                .map(|c| c.dependencies)
+                .unwrap_or_default();
+            for dep in &resolved {
+                merged.retain(|existing| existing.project_id != dep.project_id);
+                merged.push(dep.clone());
+            }
             let catalog = CachedDependencyCatalog {
                 minecraft_version: VAPOUR_MINECRAFT_VERSION.to_string(),
                 loader: VAPOUR_LOADER.to_string(),
                 updated_at: Utc::now().to_rfc3339(),
-                dependencies: resolved.clone(),
+                dependencies: merged,
             };
             if let Ok(json) = serde_json::to_vec_pretty(&catalog) {
                 let _ = write_atomic(Self::deps_catalog_path(), json).await;
@@ -563,10 +768,16 @@ impl VapourClientDownloadService {
             return Ok(resolved);
         }
 
+        let needed_ids: HashSet<&str> = required.iter().map(|(_, id)| *id).collect();
         // Offline fallback using cached catalog + verified JARs in mod_cache.
         if let Some(cached) = Self::read_cached_deps().await {
-            let mut all_valid = !cached.dependencies.is_empty();
-            for dep in &cached.dependencies {
+            let matching: Vec<ResolvedModrinthDep> = cached
+                .dependencies
+                .into_iter()
+                .filter(|d| needed_ids.contains(d.project_id.as_str()))
+                .collect();
+            let mut all_valid = matching.len() == needed_ids.len();
+            for dep in &matching {
                 let path = Self::mod_cache_dir().join(&dep.filename);
                 if !Self::is_valid_jar(&path).await {
                     all_valid = false;
@@ -576,9 +787,9 @@ impl VapourClientDownloadService {
             if all_valid {
                 warn!(
                     "[Vapour Deps] Using cached 1.21.4 Fabric dependencies ({} mods) offline",
-                    cached.dependencies.len()
+                    matching.len()
                 );
-                return Ok(cached.dependencies);
+                return Ok(matching);
             }
         }
 
@@ -657,21 +868,16 @@ impl VapourClientDownloadService {
     async fn sync_files_to_mods_dir(
         mods_dir: &Path,
         desired: &[(String, PathBuf)],
+        manage_fabric_api: bool,
+        manage_owo_lib: bool,
     ) -> Result<()> {
         let marker_path = mods_dir.join(INSTANCE_MANAGED_MARKER);
-        let prev_managed: InstanceManagedState = if marker_path.exists() {
-            fs::read_to_string(&marker_path)
-                .await
-                .ok()
-                .and_then(|s| serde_json::from_str(&s).ok())
-                .unwrap_or_default()
-        } else {
-            InstanceManagedState::default()
-        };
+        let prev_managed = Self::read_managed_state(&marker_path).await;
 
         let desired_names: HashSet<&str> = desired.iter().map(|(name, _)| name.as_str()).collect();
 
-        // Remove stale versions previously placed by Vapour (e.g. an older fabric-api or owo-lib jar).
+        // Remove stale versions previously placed by Vapour (e.g. an older fabric-api or owo-lib jar
+        // or a Vapour-managed dependency that the modpack now supplies itself).
         for old_name in &prev_managed.files {
             if !desired_names.contains(old_name.as_str()) {
                 let old_path = mods_dir.join(old_name);
@@ -682,8 +888,8 @@ impl VapourClientDownloadService {
             }
         }
 
-        // Also clean any older fabric-api-*.jar / owo-lib-*.jar filenames if switching versions
-        // so Fabric never hits duplicate mod IDs inside mods/.
+        // Only replace untracked jars for dependencies Vapour itself is managing;
+        // never delete modpack-supplied fabric-api / owo-lib jars.
         if let Ok(mut entries) = fs::read_dir(mods_dir).await {
             while let Ok(Some(entry)) = entries.next_entry().await {
                 let path = entry.path();
@@ -697,11 +903,10 @@ impl VapourClientDownloadService {
                     continue;
                 }
                 let lower = name.to_ascii_lowercase();
-                if lower.ends_with(".jar")
-                    && (lower.starts_with("fabric-api-")
-                        || lower.starts_with("owo-lib-")
-                        || lower.starts_with("vapour-"))
-                {
+                let should_replace = (manage_fabric_api && is_fabric_api_filename(name))
+                    || (manage_owo_lib && is_owo_lib_filename(name))
+                    || (lower.ends_with(".jar") && lower.starts_with("vapour-"));
+                if should_replace {
                     info!(
                         "[Vapour Mods] Replacing existing managed dependency in mods/: {}",
                         name

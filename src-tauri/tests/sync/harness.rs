@@ -229,6 +229,7 @@ fn test_profile(name: &str) -> Profile {
         preferred_account_id: None,
         playtime_seconds: 0,
         sync_pack_ids: Vec::new(),
+        use_vapour_client: None,
         extra: serde_json::Map::new(),
     }
 }

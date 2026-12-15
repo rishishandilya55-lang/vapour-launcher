@@ -115,140 +115,97 @@ export function PartnerServerCard({
     );
   }
 
+  const subtitle = info?.description
+    ? stripColors(info.description)
+    : server.tagline || server.address;
+
+  const statusTooltip = [
+    server.address,
+    isOnline && maxPlayers !== null ? `${online?.toLocaleString()} / ${maxPlayers.toLocaleString()} players` : null,
+    latency !== null ? `${latency} ms` : isOffline ? "Offline (click to retry)" : "Pinging...",
+  ]
+    .filter(Boolean)
+    .join(" • ");
+
   return (
-    <div className="flex flex-col gap-3.5 rounded-xl border border-[rgba(var(--accent-rgb),0.2)] bg-black/35 p-4">
-      {/* Server Header */}
-      <div className="flex items-center gap-3">
-        <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[rgba(var(--accent-rgb),0.28)] bg-black/55">
-          {info?.favicon_base64 ? (
-            <img
-              src={`data:image/png;base64,${info.favicon_base64}`}
-              alt={server.name}
-              className="h-full w-full object-cover"
-              style={{ imageRendering: "pixelated" }}
-            />
-          ) : (
-            <img
-              src="/vapour-logo.png"
-              alt={server.name}
-              className="h-7 w-7 object-contain"
-            />
-          )}
-        </div>
+    <div
+      className="group flex items-center gap-3 rounded-xl px-1.5 py-1.5 transition-colors hover:bg-white/[0.04]"
+      title={statusTooltip}
+    >
+      {/* Server Icon */}
+      <button
+        type="button"
+        onClick={() => void handleCopyIp()}
+        title={`Copy ${server.address}`}
+        className="flex h-11 w-11 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black/50 transition-transform group-hover:scale-[1.03]"
+      >
+        {info?.favicon_base64 ? (
+          <img
+            src={`data:image/png;base64,${info.favicon_base64}`}
+            alt={server.name}
+            className="h-full w-full object-cover"
+            style={{ imageRendering: "pixelated" }}
+          />
+        ) : (
+          <img
+            src="/vapour-logo.png"
+            alt={server.name}
+            className="h-6 w-6 object-contain"
+          />
+        )}
+      </button>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h3 className="truncate font-smallcaps text-base font-bold tracking-wider text-white">
-              {server.name}
-            </h3>
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
-                isOnline
-                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-400/30"
-                  : isOffline
-                    ? "bg-zinc-800 text-zinc-400 border border-white/10"
-                    : "bg-amber-500/15 text-amber-200 border border-amber-400/30",
-              )}
-            >
-              <span
-                className={cn(
-                  "h-1.5 w-1.5 rounded-full",
-                  isOnline
-                    ? "bg-emerald-400"
-                    : isOffline
-                      ? "bg-zinc-500"
-                      : "bg-amber-400 animate-pulse",
-                )}
-              />
-              {isOnline ? "Online" : isOffline ? "Offline" : "Pinging"}
-            </span>
-          </div>
-          <p className="truncate font-mono text-[11px] text-zinc-400">
-            {server.address}
-          </p>
-        </div>
+      {/* Server Title + 1-line Subtitle */}
+      <button
+        type="button"
+        onClick={() => void handleCopyIp()}
+        title={`Copy ${server.address}`}
+        className="min-w-0 flex-1 text-left"
+      >
+        <p className="truncate text-[14px] font-semibold leading-tight text-white">
+          {server.name}
+        </p>
+        <p className="mt-0.5 truncate text-xs leading-tight text-zinc-400">
+          {subtitle}
+        </p>
+      </button>
 
+      {/* Status Dot + Online Count + Arrow Launch Button */}
+      <div className="flex flex-shrink-0 items-center gap-2.5">
         <button
           type="button"
           onClick={handleRefresh}
           disabled={isPinging}
-          title="Ping server now"
-          className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-400 transition-colors hover:border-white/25 hover:text-white disabled:opacity-50"
+          title={statusTooltip}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200 hover:text-white transition-colors disabled:opacity-60"
         >
-          <Icon
-            icon="solar:refresh-bold"
-            className={cn("h-3.5 w-3.5", isPinging && "animate-spin")}
+          <span
+            className={cn(
+              "h-2 w-2 rounded-full transition-colors",
+              isOnline
+                ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]"
+                : isOffline
+                  ? "bg-zinc-500"
+                  : "bg-amber-400 animate-pulse",
+            )}
           />
+          <span className="tabular-nums text-[13px] font-semibold text-white">
+            {online !== null ? online.toLocaleString() : isOffline ? "0" : "..."}
+          </span>
         </button>
-      </div>
 
-      {/* Live MOTD / Tagline */}
-      <p className="line-clamp-2 min-h-[2rem] text-xs leading-relaxed text-zinc-300">
-        {info?.description ? stripColors(info.description) : server.tagline}
-      </p>
-
-      {/* Auto-Ping Telemetry Row */}
-      <div className="grid grid-cols-2 gap-2">
-        <div className="rounded-lg border border-white/[0.07] bg-white/[0.03] px-2.5 py-2">
-          <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
-            Players
-          </span>
-          <span className="mt-0.5 block font-mono text-xs font-semibold text-white">
-            {online !== null
-              ? maxPlayers !== null
-                ? `${online.toLocaleString()} / ${maxPlayers.toLocaleString()}`
-                : online.toLocaleString()
-              : isOffline
-                ? "0"
-                : "..."}
-          </span>
-        </div>
-
-        <div className="rounded-lg border border-white/[0.07] bg-white/[0.03] px-2.5 py-2">
-          <span className="block text-[10px] uppercase tracking-wider text-zinc-500">
-            Ping
-          </span>
-          <span className="mt-0.5 block font-mono text-xs font-semibold text-white">
-            {latency !== null ? `${latency} ms` : isOffline ? "Timeout" : "..."}
-          </span>
-        </div>
-      </div>
-
-      {info?.version_name && (
-        <div className="flex items-center justify-between text-[11px] text-zinc-400 px-0.5">
-          <span>Server Version</span>
-          <span className="font-mono text-zinc-200 truncate max-w-[140px]">
-            {stripColors(info.version_name)}
-          </span>
-        </div>
-      )}
-
-      {/* Actions: Quick Join + Copy IP */}
-      <div className="flex items-center gap-2 pt-1">
         {onJoin && (
           <button
             type="button"
             disabled={joinDisabled}
             onClick={() => onJoin(server.address)}
-            className="vapour-gradient-btn flex-1 h-9 px-3 rounded-lg border border-b-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all active:translate-y-[1px] disabled:opacity-45 disabled:cursor-not-allowed"
+            title={`Join ${server.address}`}
+            aria-label={`Join ${server.name}`}
+            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-white/[0.08] text-white/85 transition-colors hover:bg-[rgba(var(--accent-rgb),0.25)] hover:text-white active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Icon icon="solar:play-bold" className="w-3.5 h-3.5" />
-            <span>Join Server</span>
+            <Icon icon="solar:arrow-right-linear" className="h-4 w-4" />
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => void handleCopyIp()}
-          title="Copy server IP"
-          className={cn(
-            "h-9 px-3 rounded-lg border border-white/15 bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 inline-flex items-center justify-center gap-1.5 transition-colors",
-            !onJoin && "flex-1",
-          )}
-        >
-          <Icon icon="solar:copy-bold" className="w-3.5 h-3.5" />
-          <span>Copy IP</span>
-        </button>
       </div>
     </div>
   );

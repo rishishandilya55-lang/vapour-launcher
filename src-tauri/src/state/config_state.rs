@@ -338,6 +338,8 @@ pub struct LauncherConfig {
     // Add more configuration options as needed:
     #[serde(default)]
     pub auto_check_updates: bool,
+    #[serde(default = "default_true_bool")]
+    pub auto_install_updates: bool,
     #[serde(default = "default_concurrent_downloads")]
     pub concurrent_downloads: usize,
     #[serde(default = "default_discord_presence")]
@@ -596,6 +598,7 @@ impl Default for LauncherConfig {
             version: CONFIG_CURRENT_VERSION,
             is_experimental: false,
             auto_check_updates: true,
+            auto_install_updates: true,
             concurrent_downloads: default_concurrent_downloads(),
             enable_discord_presence: default_discord_presence(),
             check_beta_channel: false,
@@ -986,6 +989,7 @@ impl ConfigManager {
                     version,
                     is_experimental: new_config.is_experimental,
                     auto_check_updates: new_config.auto_check_updates,
+                    auto_install_updates: new_config.auto_install_updates,
                     concurrent_downloads: new_config.concurrent_downloads,
                     enable_discord_presence: new_config.enable_discord_presence,
                     check_beta_channel: new_config.check_beta_channel,

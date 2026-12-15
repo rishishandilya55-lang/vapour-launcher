@@ -310,6 +310,7 @@ async fn the_profile_schema_is_what_we_think() {
             "modpack_info",
             "extra",
             "updated_at",
+            "use_vapour_client",
         ]
     );
 

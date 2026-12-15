@@ -43,6 +43,7 @@ pub struct CreateProfileParams {
     loader_version: Option<String>,
     selected_norisk_pack_id: Option<String>,
     use_shared_minecraft_folder: Option<bool>,
+    use_vapour_client: Option<bool>,
 }
 
 // Neue DTO für den copy_profile Command
@@ -165,6 +166,7 @@ pub async fn create_profile(params: CreateProfileParams) -> Result<Uuid, Command
         preferred_account_id: None,
         playtime_seconds: 0,
         sync_pack_ids: Vec::new(),
+        use_vapour_client: params.use_vapour_client,
         extra: Default::default(),
     };
 
@@ -787,11 +789,17 @@ async fn apply_import_overrides(
     group_override: Option<String>,
     norisk_pack_id: Option<String>,
     clear_norisk_pack: Option<bool>,
+    use_vapour_client: Option<bool>,
 ) {
     let name = name_override.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     let group = group_override.map(|g| g.trim().to_string());
     let clear_pack = clear_norisk_pack.unwrap_or(false);
-    if name.is_none() && group.is_none() && norisk_pack_id.is_none() && !clear_pack {
+    if name.is_none()
+        && group.is_none()
+        && norisk_pack_id.is_none()
+        && !clear_pack
+        && use_vapour_client.is_none()
+    {
         return;
     }
 
@@ -814,6 +822,9 @@ async fn apply_import_overrides(
     } else if let Some(pack_id) = norisk_pack_id {
         profile.selected_norisk_pack_id = Some(pack_id);
     }
+    if let Some(use_vapour) = use_vapour_client {
+        profile.use_vapour_client = Some(use_vapour);
+    }
 
     if let Err(e) = state.profile_manager.update_profile(profile_id, profile).await {
         log::error!("Failed to apply import overrides for {}: {}", profile_id, e);
@@ -829,6 +840,7 @@ pub async fn import_profile(
     group_override: Option<String>,
     norisk_pack_id: Option<String>,
     clear_norisk_pack: Option<bool>,
+    use_vapour_client: Option<bool>,
 ) -> Result<Uuid, CommandError> {
     log::info!(
         "Executing import_profile command with file_path: {}",
@@ -910,6 +922,7 @@ pub async fn import_profile(
         group_override,
         norisk_pack_id,
         clear_norisk_pack,
+        use_vapour_client,
     )
     .await;
 
@@ -1088,6 +1101,7 @@ pub async fn copy_profile(params: CopyProfileParams) -> Result<Uuid, CommandErro
         preferred_account_id: source_profile.preferred_account_id,
         playtime_seconds: 0,
         sync_pack_ids: source_profile.sync_pack_ids.clone(),
+        use_vapour_client: source_profile.use_vapour_client,
         extra: Default::default(),
     };
 

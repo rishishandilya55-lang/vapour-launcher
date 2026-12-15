@@ -6,6 +6,7 @@ export interface PackImportOverrides {
   group?: string;
   noriskPackId?: string;
   clearNoriskPack?: boolean;
+  useVapourClient?: boolean;
 }
 
 export async function runPackImport(
@@ -25,6 +26,7 @@ export async function runPackImport(
         overrides.group,
         overrides.noriskPackId,
         overrides.clearNoriskPack,
+        overrides.useVapourClient,
       ),
   });
 }

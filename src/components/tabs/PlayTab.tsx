@@ -294,21 +294,15 @@ export function PlayTab() {
         </section>
 
         <aside
-          className="w-full lg:w-[290px] flex-shrink-0 flex flex-col"
-          aria-label="Partnered Servers"
+          className="w-full lg:w-[290px] flex-shrink-0 flex flex-col justify-start"
+          aria-label="Partnered servers"
         >
-          <div className="vapour-card flex-1 rounded-2xl p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between px-0.5">
-              <h2 className="font-smallcaps text-xs tracking-[0.18em] text-zinc-200">
-                Partnered Servers
-              </h2>
-              <span className="inline-flex items-center gap-1 text-[10px] font-mono text-zinc-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Auto Ping
-              </span>
-            </div>
+          <div className="vapour-card rounded-2xl p-4 flex flex-col gap-3">
+            <h2 className="px-1.5 text-[15px] font-bold tracking-tight text-white">
+              Partnered servers
+            </h2>
 
-            <div className="flex-1 flex flex-col justify-center gap-3">
+            <div className="flex flex-col gap-2">
               {PARTNER_SERVERS.map((server) => (
                 <PartnerServerCard
                   key={server.id}

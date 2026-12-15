@@ -166,6 +166,23 @@ export function GeneralTab() {
             />
           </SettingRow>
         )}
+        {!isMobile && (
+          <SettingRow
+            label="Auto-install CDN updates"
+            description="Automatically download and update when a newer launcher version is on the CDN."
+            searchKeywords={kw("update", "updates", "auto", "install", "cdn")}
+            disabled={saving || !tempConfig?.auto_check_updates}
+          >
+            <ToggleSwitch
+              checked={tempConfig?.auto_install_updates ?? true}
+              onChange={(checked) =>
+                tempConfig && setTempConfig({ ...tempConfig, auto_install_updates: checked })
+              }
+              disabled={saving || !tempConfig?.auto_check_updates}
+              size="md"
+            />
+          </SettingRow>
+        )}
         {supportsClips() && (
           <SettingRow
             label={t("settings.clips.enabled")}

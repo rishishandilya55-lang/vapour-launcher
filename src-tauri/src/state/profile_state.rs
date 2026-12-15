@@ -267,6 +267,11 @@ pub struct Profile {
     pub playtime_seconds: u64,
     #[serde(default)]
     pub sync_pack_ids: Vec<Uuid>,
+    /// Opt-in override for injecting Vapour Client (1.21.4 Fabric) on user profiles / modpacks.
+    /// `None` means unset (prompt on compatible 1.21.4 Fabric profiles/modpacks), `Some(true)` injects,
+    /// `Some(false)` skips injection so modpacks run untouched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_vapour_client: Option<bool>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -2151,6 +2156,7 @@ impl ProfileManager {
                     modpack_info: p.modpack_info.clone(),
                     preferred_account_id: p.preferred_account_id,
                     playtime_seconds: p.playtime_seconds,
+                    use_vapour_client: p.use_vapour_client,
                     extra: p.extra.clone(),
                 };
                 (slim, p.mods.len())

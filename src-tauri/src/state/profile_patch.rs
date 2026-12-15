@@ -35,6 +35,8 @@ pub struct ProfilePatch {
     pub preferred_account_id: Option<Option<Uuid>>,
     #[serde(default, deserialize_with = "nullable")]
     pub background: Option<Option<CardBackground>>,
+    #[serde(default, deserialize_with = "nullable")]
+    pub use_vapour_client: Option<Option<bool>>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -83,6 +85,7 @@ impl ProfilePatch {
         set(&mut profile.norisk_information, self.norisk_information);
         set(&mut profile.preferred_account_id, self.preferred_account_id);
         set(&mut profile.background, self.background);
+        set(&mut profile.use_vapour_client, self.use_vapour_client);
         if let Some(settings) = self.settings {
             settings.apply(profile);
         }
