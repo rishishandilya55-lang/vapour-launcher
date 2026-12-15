@@ -20,6 +20,7 @@ import { formatCompactNumber } from "../../utils/format-number";
 import { askModpackVersion } from "../modals/ModpackVersionPickerModal";
 import { installModpackVersion } from "../../utils/modpack-install";
 import { sortVersionsNewestFirst } from "../../utils/modpack-version-selection";
+import { useModSearchStore } from "../../store/useModSearchStore";
 
 interface ModDetailHeaderProps {
   project: UnifiedProjectDetails;
@@ -88,6 +89,8 @@ export function ModDetailHeader({ project, accentColor, showVersions, onToggleVe
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { profiles } = useProfileStore();
+  const sidebarGameVersions = useModSearchStore((s) => s.selectedGameVersions);
+  const sidebarModpackLoaders = useModSearchStore((s) => s.selectedLoadersByProjectType.modpack ?? []);
   const showModal = useGlobalModalStore(state => state.openModal);
   const hideModal = useGlobalModalStore(state => state.closeModal);
   const [isInstalling, setIsInstalling] = useState(false);
@@ -135,6 +138,12 @@ export function ModDetailHeader({ project, accentColor, showVersions, onToggleVe
       const response = await UnifiedService.getModVersions({
         source: project.source,
         project_id: project.id,
+        ...(project.source === ModPlatform.CurseForge && sidebarGameVersions.length > 0
+          ? { game_versions: sidebarGameVersions }
+          : {}),
+        ...(project.source === ModPlatform.CurseForge && sidebarModpackLoaders.length > 0
+          ? { loaders: sidebarModpackLoaders }
+          : {}),
         limit: 50,
       });
       if (!response.versions || response.versions.length === 0) {
@@ -155,6 +164,8 @@ export function ModDetailHeader({ project, accentColor, showVersions, onToggleVe
       projectId: project.id,
       source: project.source,
       initialVersions: sortedVersions,
+      initialGameVersions: sidebarGameVersions,
+      initialLoaders: sidebarModpackLoaders,
     });
     if (!chosenVersion) {
       return;

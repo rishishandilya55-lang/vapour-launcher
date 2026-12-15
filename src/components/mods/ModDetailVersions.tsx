@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Icon } from "@iconify/react";
 import { toast } from "react-hot-toast";
 import { useTranslation } from "react-i18next";
-import type { UnifiedProjectDetails, UnifiedVersion } from "../../types/unified";
+import { ModPlatform, type UnifiedProjectDetails, type UnifiedVersion } from "../../types/unified";
 import type { ModrinthSearchHit } from "../../types/modrinth";
 import type { Profile } from "../../types/profile";
 import UnifiedService from "../../services/unified-service";
@@ -18,6 +18,7 @@ import { VersionTable } from "./VersionTable";
 import { FilterDropdown } from "../ui/FilterDropdown";
 import { Select, type SelectOption } from "../ui/Select";
 import { installModpackVersion } from "../../utils/modpack-install";
+import { useModSearchStore } from "../../store/useModSearchStore";
 
 interface ModDetailVersionsProps {
   project: UnifiedProjectDetails;
@@ -72,6 +73,8 @@ export function ModDetailVersions({ project, targetProfile, installTarget }: Mod
   const showModal = useGlobalModalStore(state => state.openModal);
   const hideModal = useGlobalModalStore(state => state.closeModal);
   const { accentColor } = useThemeStore();
+  const sidebarGameVersions = useModSearchStore((s) => s.selectedGameVersions);
+  const sidebarModpackLoaders = useModSearchStore((s) => s.selectedLoadersByProjectType.modpack ?? []);
 
   const [versions, setVersions] = useState<UnifiedVersion[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -82,15 +85,24 @@ export function ModDetailVersions({ project, targetProfile, installTarget }: Mod
   const [installModalVersion, setInstallModalVersion] = useState<UnifiedVersion | null>(null);
   const [displayedCount, setDisplayedCount] = useState(10);
 
-  // Filters
+  // Filters (initialize from target profile or active modpack search filters)
+  const initialMcFilter =
+    targetProfile?.game_version ??
+    (project.project_type.toLowerCase() === "modpack" ? sidebarGameVersions[0] : undefined) ??
+    "all";
+  const initialLoaderFilter =
+    targetProfile?.loader ??
+    (project.project_type.toLowerCase() === "modpack" ? sidebarModpackLoaders[0] : undefined) ??
+    "all";
+
   const [versionTypeFilter, setVersionTypeFilter] = useState<string>("all");
-  const [gameVersionFilter, setGameVersionFilter] = useState<string>("all");
-  const [loaderFilter, setLoaderFilter] = useState<string>("all");
+  const [gameVersionFilter, setGameVersionFilter] = useState<string>(initialMcFilter);
+  const [loaderFilter, setLoaderFilter] = useState<string>(initialLoaderFilter);
 
   const isModpack = project.project_type.toLowerCase() === 'modpack';
   const projectAsSearchHit = useMemo(() => toSearchHit(project), [project]);
 
-  // Fetch versions on mount
+  // Fetch versions on mount (and when CurseForge filter changes beyond initial page)
   useEffect(() => {
     async function loadVersions() {
       setIsLoading(true);
@@ -100,6 +112,13 @@ export function ModDetailVersions({ project, targetProfile, installTarget }: Mod
         const response = await UnifiedService.getModVersions({
           source: project.source,
           project_id: project.id,
+          ...(project.source === ModPlatform.CurseForge && gameVersionFilter !== "all"
+            ? { game_versions: [gameVersionFilter] }
+            : {}),
+          ...(project.source === ModPlatform.CurseForge && loaderFilter !== "all"
+            ? { loaders: [loaderFilter] }
+            : {}),
+          limit: 50,
         });
 
         // Sort by date, newest first
@@ -107,7 +126,16 @@ export function ModDetailVersions({ project, targetProfile, installTarget }: Mod
           new Date(b.date_published).getTime() - new Date(a.date_published).getTime()
         );
 
-        setVersions(sorted);
+        setVersions(prev => {
+          if (prev.length === 0 || project.source !== ModPlatform.CurseForge) {
+            return sorted;
+          }
+          const seen = new Set(prev.map(v => v.id));
+          const merged = [...prev, ...sorted.filter(v => !seen.has(v.id))];
+          return merged.sort((a, b) =>
+            new Date(b.date_published).getTime() - new Date(a.date_published).getTime()
+          );
+        });
       } catch (err) {
         console.error("Failed to load versions:", err);
         setError(err instanceof Error ? err.message : "Failed to load versions");
@@ -117,7 +145,7 @@ export function ModDetailVersions({ project, targetProfile, installTarget }: Mod
     }
 
     loadVersions();
-  }, [project.source, project.id]);
+  }, [project.source, project.id, gameVersionFilter, loaderFilter]);
 
   // Get unique game versions and loaders for filters
   const availableGameVersions = useMemo(() => {

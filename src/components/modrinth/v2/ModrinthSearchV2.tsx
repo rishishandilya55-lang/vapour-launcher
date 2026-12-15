@@ -300,6 +300,23 @@ export function ModrinthSearchV2({
     return selectedLoadersByProjectType[projectType] || [];
   }, [selectedLoadersByProjectType, projectType]);
 
+  // Keep already-expanded version dropdowns aligned when sidebar filters change.
+  useEffect(() => {
+    setVersionFilters((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      const next: typeof prev = {};
+      for (const projectId of keys) {
+        next[projectId] = {
+          ...prev[projectId],
+          gameVersions: [...selectedGameVersions],
+          loaders: [...currentSelectedLoaders],
+        };
+      }
+      return next;
+    });
+  }, [selectedGameVersions, currentSelectedLoaders]);
+
   useEffect(() => {
     traceMark(traceScope, 'search: component mounted');
 
