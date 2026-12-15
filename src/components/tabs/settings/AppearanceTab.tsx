@@ -25,8 +25,8 @@ export function AppearanceTab() {
   const { saving } = useSettingsConfig();
   const { staticBackground, toggleStaticBackground, toggleBackgroundAnimation, showNavLabels, toggleNavLabels } =
     useThemeStore();
-  const { 
-    currentEffect, setCurrentEffect, 
+  const {
+    currentEffect, setCurrentEffect,
     customMediaUrl, customMediaOpacity, customMediaBlur, customMediaQuality, customMediaOnlyOnPlay, customMediaHideEffects,
     setCustomMedia, setCustomMediaOpacity, setCustomMediaBlur, setCustomMediaQuality, setCustomMediaOnlyOnPlay, setCustomMediaHideEffects
   } = useBackgroundEffectStore();
@@ -189,7 +189,7 @@ export function AppearanceTab() {
             </Button>
           </div>
         </SettingRow>
-        
+
         {customMediaUrl && (
           <>
             <SettingRow label={t("settings.custom_background.opacity")} searchKeywords={kw("settings.custom_background.opacity", "opacity", "transparenz", "sichtbarkeit")}>

@@ -426,6 +426,9 @@ pub fn run() {
                 }
 
                 #[cfg(desktop)]
+                utils::background_updater::spawn(state_init_app_handle.clone());
+
+                #[cfg(desktop)]
                 {
                 info!("Startup initialization finished. Attempting to show main window...");
                 if let Some(main_window) = utils::main_window::window(&state_init_app_handle) {

@@ -1,5 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { Icon } from "@iconify/react";
+import { toast } from "react-hot-toast";
 import { VerticalNavbar, type NavItem } from "../navigation/VerticalNavbar";
 import { UserProfileBar } from "../header/UserProfileBar";
 import { NavigationHistory } from "../ui/NavigationHistory";
@@ -9,6 +11,8 @@ import { useSnowEffectStore } from "../../store/snow-effect-store";
 import { isWinterSeason } from "../../utils/winter-season";
 import { cn } from "../../lib/utils";
 import * as ConfigService from "../../services/launcher-config-service";
+import { downloadAndInstallUpdate, getLauncherUpdate } from "../../services/nrc-service";
+import type { UpdateInfo } from "../../types/updater";
 import { ProfileWizardV2Modal } from "../modals/ProfileWizardV2Modal";
 import { ProfileSettingsModal } from "../modals/ProfileSettingsModal";
 import { SettingsModal } from "../modals/SettingsModal";
@@ -65,6 +69,9 @@ export function AppLayout({
 
 function HeaderBar() {
   const [appVersion, setAppVersion] = useState<string>("0.6.32");
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+  const [updating, setUpdating] = useState(false);
+  const [updatePct, setUpdatePct] = useState<number | null>(null);
   const winterSeason = isWinterSeason();
   const isWinterEnabled = useSnowEffectStore((s) => s.isEnabled);
   const toggleWinterMode = useSnowEffectStore((s) => s.toggleSnowEffect);
@@ -78,10 +85,54 @@ function HeaderBar() {
       .catch(() => {
         // Ignore version lookup outside Tauri
       });
+
+    getLauncherUpdate()
+      .then((update) => {
+        if (mounted && update) setAvailableUpdate(update);
+      })
+      .catch(() => {});
+
+    const unlistenUpdate = listen<UpdateInfo>("launcher_update", (event) => {
+      if (mounted && event.payload?.version) {
+        setAvailableUpdate(event.payload);
+      }
+    });
+
+    const unlistenStatus = listen<{ status: string; progress?: number }>(
+      "updater_status",
+      (event) => {
+        if (!mounted) return;
+        const { status, progress } = event.payload;
+        if (status === "downloading" && typeof progress === "number") {
+          setUpdatePct(progress);
+        } else if (status === "finished" || status === "error" || status === "uptodate") {
+          setUpdating(false);
+          setUpdatePct(null);
+        }
+      },
+    );
+
     return () => {
       mounted = false;
+      void unlistenUpdate.then((u) => u()).catch(() => {});
+      void unlistenStatus.then((u) => u()).catch(() => {});
     };
   }, []);
+
+  const handleHeaderUpdate = async () => {
+    if (updating || !availableUpdate) return;
+    setUpdating(true);
+    setUpdatePct(0);
+    toast(`Downloading Vapour Launcher v${availableUpdate.version}...`);
+    try {
+      await downloadAndInstallUpdate();
+    } catch (err) {
+      setUpdating(false);
+      setUpdatePct(null);
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error(`Update failed: ${msg}`);
+    }
+  };
 
   return (
     <header
@@ -121,6 +172,27 @@ function HeaderBar() {
       </div>
 
       <div className="flex items-center gap-3">
+        {availableUpdate && (
+          <button
+            type="button"
+            onClick={handleHeaderUpdate}
+            disabled={updating}
+            title={`Download and install Vapour Launcher v${availableUpdate.version}`}
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/20 border border-emerald-400/45 text-emerald-100 hover:bg-emerald-500/30 transition-colors disabled:opacity-60"
+          >
+            <Icon
+              icon={updating ? "svg-spinners:ring-resize" : "solar:download-bold"}
+              className="w-3.5 h-3.5 text-emerald-300"
+            />
+            <span>
+              {updating
+                ? updatePct !== null
+                  ? `Updating ${updatePct}%`
+                  : "Installing..."
+                : `Update v${availableUpdate.version}`}
+            </span>
+          </button>
+        )}
         {winterSeason && (
           <button
             type="button"

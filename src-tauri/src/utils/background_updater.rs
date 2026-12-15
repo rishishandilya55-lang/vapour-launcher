@@ -1,28 +1,20 @@
 use crate::config::{ProjectDirsExt, LAUNCHER_DIRECTORY};
-use crate::error::{AppError, Result};
+use crate::error::Result;
 use crate::state::state_manager::State;
 use crate::utils::file_utils::write_atomic_sync;
 use crate::utils::metered_network;
 use crate::utils::updater_utils::{self, UpdateInfo};
-use log::{error, info, warn};
+use log::{info, warn};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
-use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, WebviewWindow};
-use tauri_plugin_updater::Update;
+use tauri::{AppHandle, Emitter};
 
 const CHECK_INTERVAL_SECS: std::ops::RangeInclusive<u64> = 5 * 60..=15 * 60;
 const RELEASE_FILE: &str = "release.json";
 const PACKAGE_FILE: &str = "package";
-
-pub struct PendingUpdate {
-    pub update: Update,
-    pub bytes: Vec<u8>,
-    info: UpdateInfo,
-}
 
 #[derive(Clone, Serialize)]
 pub struct LauncherUpdate {
@@ -45,31 +37,30 @@ struct ReleaseFile {
     release: serde_json::Value,
 }
 
-static PENDING: Mutex<Option<PendingUpdate>> = Mutex::new(None);
+static DETECTED_UPDATE: Mutex<Option<LauncherUpdate>> = Mutex::new(None);
 
-fn pending() -> MutexGuard<'static, Option<PendingUpdate>> {
-    PENDING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+fn detected_lock() -> MutexGuard<'static, Option<LauncherUpdate>> {
+    DETECTED_UPDATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub fn ready_update() -> Option<LauncherUpdate> {
-    pending().as_ref().map(|p| LauncherUpdate {
-        info: p.info.clone(),
-        ready: true,
-    })
+    detected_lock().clone()
+}
+
+pub fn set_detected_update(app: Option<&AppHandle>, info: Option<UpdateInfo>) {
+    let next = info.map(|info| LauncherUpdate { info, ready: true });
+    *detected_lock() = next.clone();
+    if let (Some(app_handle), Some(update)) = (app, next) {
+        announce(app_handle, update.info, update.ready);
+    }
 }
 
 fn announce(app: &AppHandle, info: UpdateInfo, ready: bool) {
     if let Err(e) = app.emit(LAUNCHER_UPDATE_EVENT, LauncherUpdate { info, ready }) {
         warn!("[Updater] Could not tell the window about update: {}", e);
     }
-}
-
-pub fn take_pending() -> Option<PendingUpdate> {
-    let taken = pending().take();
-    if taken.is_some() {
-        discard_downloaded(&pending_dir());
-    }
-    taken
 }
 
 fn pending_dir() -> PathBuf {
@@ -114,7 +105,7 @@ pub fn discard_downloaded(dir: &Path) {
 }
 
 async fn update_channel() -> Option<bool> {
-    if cfg!(debug_assertions) || updater_utils::is_flatpak() {
+    if updater_utils::is_flatpak() {
         return None;
     }
     let config = State::get().await.ok()?.config_manager.get_config().await;
@@ -127,10 +118,16 @@ pub fn next_check_in() -> Duration {
 
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
+        // Short initial delay so window boot and profile sync complete first.
+        tokio::time::sleep(Duration::from_secs(4)).await;
         loop {
             if let Some(beta_channel) = update_channel().await {
-                if let Err(e) = download_latest(&app, beta_channel).await {
-                    warn!("[Updater] Background update failed: {}", e);
+                if !metered_network::is_metered().await {
+                    if let Err(e) = check_and_announce(&app, beta_channel).await {
+                        warn!("[Updater] Background check failed: {}", e);
+                    }
+                } else {
+                    info!("[Updater] Metered network detected; deferring automatic update check");
                 }
             }
             tokio::time::sleep(next_check_in()).await;
@@ -138,90 +135,13 @@ pub fn spawn(app: AppHandle) {
     });
 }
 
-async fn download_latest(app: &AppHandle, beta_channel: bool) -> Result<()> {
-    let Some(found) = updater_utils::check_update_available_detailed(app, beta_channel).await? else {
-        return Ok(());
-    };
-    let (update, info) = (found.update, found.update_info);
-    if pending().as_ref().is_some_and(|p| p.update.version == update.version) {
-        return Ok(());
-    }
-    if metered_network::is_metered().await {
-        info!("[Updater] Update {} found, waiting for an unmetered connection to download it", update.version);
-        announce(app, info, false);
-        return Ok(());
-    }
-
-    info!("[Updater] Downloading update {} in the background", update.version);
-    let bytes = update
-        .download(|_, _| {}, || {})
-        .await
-        .map_err(|e| AppError::Other(format!("Update download failed: {}", e)))?;
-
-    let release = update.raw_json.clone();
-    let bytes = tauri::async_runtime::spawn_blocking(move || {
-        save_downloaded(&pending_dir(), beta_channel, &release, &bytes).map(|()| bytes)
-    })
-    .await??;
-
-    info!("[Updater] Update {} is ready and installs when the launcher closes", update.version);
-    *pending() = Some(PendingUpdate {
-        update,
-        bytes,
-        info: info.clone(),
-    });
-    announce(app, info, true);
+async fn check_and_announce(app: &AppHandle, beta_channel: bool) -> Result<()> {
+    let info = updater_utils::check_update_available(app, beta_channel).await?;
+    set_detected_update(Some(app), info);
     Ok(())
 }
 
 pub fn install_on_exit() {
-    let Some(PendingUpdate { update, bytes, .. }) = take_pending() else {
-        return;
-    };
-    let version = update.version.clone();
-    info!("[Updater] Installing update {} on exit", version);
-    if let Err(e) = update.restart_after_install(false).install(&bytes) {
-        error!("[Updater] Installing update {} on exit failed: {}", version, e);
-    }
-}
-
-pub async fn install_from_last_session(
-    app: &AppHandle,
-    updater_window: impl Future<Output = Option<WebviewWindow>>,
-) {
-    let Some(beta_channel) = update_channel().await else {
-        return;
-    };
-    let dir = pending_dir();
-    let downloaded = tauri::async_runtime::spawn_blocking(move || take_downloaded(&dir, beta_channel))
-        .await
-        .ok()
-        .flatten();
-    let Some(downloaded) = downloaded else {
-        return;
-    };
-
-    let restored = updater_utils::build_updater(app, beta_channel).and_then(|updater| {
-        updater
-            .restore_update(downloaded.release)
-            .map_err(|e| AppError::Other(format!("Restoring the update failed: {}", e)))
-    });
-    let update = match restored {
-        Ok(Some(update)) => update,
-        Ok(None) => return,
-        Err(e) => {
-            warn!("[Updater] Could not restore the downloaded update: {}", e);
-            return;
-        }
-    };
-
-    info!("[Updater] Installing update {} downloaded in the last session", update.version);
-    if let Some(window) = updater_window.await {
-        if let Err(e) = window.show() {
-            error!("[Updater] Failed to show updater window: {}", e);
-        }
-    }
-    if let Err(e) = updater_utils::install_and_restart(&update, &downloaded.package, app) {
-        error!("[Updater] Installing update {} failed: {}", update.version, e);
-    }
+    // Discard any leftover legacy staged directory if present.
+    discard_downloaded(&pending_dir());
 }

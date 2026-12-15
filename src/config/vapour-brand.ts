@@ -27,38 +27,10 @@ export interface PartnerServer {
 
 export const PARTNER_SERVERS: PartnerServer[] = [
   {
-    id: "hypixel",
-    name: "Hypixel",
-    address: "mc.hypixel.net",
-    tagline: "Minigames",
-    mark: "H",
-  },
-  {
-    id: "gommehd",
-    name: "GommeHD",
-    address: "gommehd.net",
-    tagline: "PvP",
-    mark: "G",
-  },
-  {
-    id: "mccisland",
-    name: "MCC Island",
-    address: "play.mccisland.net",
-    tagline: "Party games",
-    mark: "M",
-  },
-  {
-    id: "donutsmp",
-    name: "DonutSMP",
-    address: "donutsmp.net",
-    tagline: "Survival",
-    mark: "D",
-  },
-  {
-    id: "hoplite",
-    name: "HopLite",
-    address: "mc.hoplite.gg",
-    tagline: "PvP",
-    mark: "H",
+    id: "vapourmc",
+    name: "VapourMC",
+    address: "play.vapourmc.bond",
+    tagline: "Official Vapour Network",
+    mark: "V",
   },
 ];

@@ -19,20 +19,33 @@
 }
 
 @keyframes snowfall-fall {
-  from { transform: translate3d(0, -10vh, 0) rotate(0deg); }
-  to { transform: translate3d(0, 110vh, 0) rotate(360deg); }
+  from {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+  }
+
+  to {
+    transform: translate3d(0, 110vh, 0) rotate(360deg);
+  }
 }
 
 @keyframes snowfall-sway {
-  from { transform: translate3d(-12px, 0, 0); }
-  to { transform: translate3d(12px, 0, 0); }
+  from {
+    transform: translate3d(-12px, 0, 0);
+  }
+
+  to {
+    transform: translate3d(12px, 0, 0);
+  }
 }
 
 @keyframes winter-bulb-twinkle {
-  0%, 100% {
+
+  0%,
+  100% {
     opacity: 0.42;
     transform: translate(-50%, -50%) scale(0.92);
   }
+
   50% {
     opacity: 0.92;
     transform: translate(-50%, -50%) scale(1.12);
@@ -46,11 +59,4 @@
   border-radius: 9999px;
   animation: winter-bulb-twinkle 2.8s ease-in-out infinite;
   will-change: transform, opacity;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .snowfall,
-  .winter-garland-bulb {
-    display: none;
-  }
 }

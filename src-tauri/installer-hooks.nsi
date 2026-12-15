@@ -1,10 +1,10 @@
-; NoRisk Launcher - NSIS Installer Hooks
+; Vapour Launcher - NSIS Installer Hooks
 ; Extracts referral code from installer filename for tracking
 ; Works for affiliate links, friend referrals, etc.
 ;
-; Expected filename format: NoRiskClient-Windows-setup-REFERRALCODE.exe
-; Example: NoRiskClient-Windows-setup-550e8400-e29b-41d4.exe
-;          NoRiskClient-Windows-setup-nqrman.exe
+; Expected filename format: VapourLauncher-Windows-setup-REFERRALCODE.exe
+; Example: VapourLauncher-Windows-setup-550e8400-e29b-41d4.exe
+;          VapourLauncher-Windows-setup-vpcode.exe
 
 !include "WordFunc.nsh"
 

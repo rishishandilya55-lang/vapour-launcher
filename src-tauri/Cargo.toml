@@ -2,7 +2,7 @@
 name = "noriskclient-launcher-v3"
 version = "0.6.32"
 description = "Vapour Launcher"
-authors = ["Vapour Client Contributors", "NoRiskk"]
+authors = ["Vapour Client Contributors"]
 license = "GPL-3.0"
 edition = "2021"
 default-run = "noriskclient-launcher-v3"

@@ -10,6 +10,8 @@ import { useThemeStore } from "../../store/useThemeStore";
 import { PlayerRig, PLAY_RIG_OUTLINE } from "../launcher/PlayerRig";
 import { RetroGridEffect } from "../effects/RetroGridEffect";
 import { DashboardBottom } from "../dashboard/DashboardBottom";
+import { PartnerServerCard } from "../dashboard/PartnerServerCard";
+import { PARTNER_SERVERS } from "../../config/vapour-brand";
 
 const DEFAULT_VAPOUR_PROFILE_ID = "01950000-7661-706f-7572-313231340001";
 
@@ -49,7 +51,7 @@ export function PlayTab() {
     activeProfile.loader === "fabric",
   );
 
-  const { handleLaunch, isLaunching, statusMessage, launchState } =
+  const { handleLaunch, handleQuickPlayLaunch, isLaunching, statusMessage, launchState } =
     useProfileLaunch({
       profileId,
       onLaunchSuccess: () => {
@@ -90,8 +92,9 @@ export function PlayTab() {
   return (
     <div className="flex-1 min-h-0 h-full overflow-y-auto custom-scrollbar">
       <div className="min-h-full w-full max-w-6xl mx-auto px-6 py-5 flex flex-col gap-5">
-        {/* Large Global-Themed Hero Launch Pad */}
-        <section className="vapour-launch-hero relative flex-1 min-h-[340px] rounded-2xl overflow-hidden flex flex-col">
+        {/* Large Global-Themed Hero Launch Pad + Partnered Server Side Panel */}
+        <div className="flex-1 min-h-[340px] flex flex-col lg:flex-row gap-5 items-stretch">
+        <section className="vapour-launch-hero relative flex-1 min-w-0 min-h-[340px] rounded-2xl overflow-hidden flex flex-col">
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0 z-0 opacity-40"
@@ -289,6 +292,35 @@ export function PlayTab() {
             </div>
           </div>
         </section>
+
+        <aside
+          className="w-full lg:w-[290px] flex-shrink-0 flex flex-col"
+          aria-label="Partnered Servers"
+        >
+          <div className="vapour-card flex-1 rounded-2xl p-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between px-0.5">
+              <h2 className="font-smallcaps text-xs tracking-[0.18em] text-zinc-200">
+                Partnered Servers
+              </h2>
+              <span className="inline-flex items-center gap-1 text-[10px] font-mono text-zinc-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Auto Ping
+              </span>
+            </div>
+
+            <div className="flex-1 flex flex-col justify-center gap-3">
+              {PARTNER_SERVERS.map((server) => (
+                <PartnerServerCard
+                  key={server.id}
+                  server={server}
+                  joinDisabled={!activeProfile || profilesLoading || isBusy || isRunning}
+                  onJoin={(address) => void handleQuickPlayLaunch(undefined, address)}
+                />
+              ))}
+            </div>
+          </div>
+        </aside>
+        </div>
 
         {/* Bottom: Larger Image-Ready News Section */}
         <DashboardBottom />

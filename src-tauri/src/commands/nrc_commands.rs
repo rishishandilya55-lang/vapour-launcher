@@ -463,19 +463,36 @@ pub async fn reset_mobile_app_token() -> Result<String, CommandError> {
 
 #[cfg(desktop)]
 #[tauri::command]
-pub async fn check_update_available_command(_app: AppHandle) -> Result<Option<crate::utils::updater_utils::UpdateInfo>, CommandError> {
-    Ok(None)
+pub async fn check_update_available_command(
+    app: AppHandle,
+) -> Result<Option<crate::utils::updater_utils::UpdateInfo>, CommandError> {
+    let beta_channel = State::get()
+        .await?
+        .config_manager
+        .get_config()
+        .await
+        .check_beta_channel;
+    let info = crate::utils::updater_utils::check_update_available_fresh(&app, beta_channel).await?;
+    crate::utils::background_updater::set_detected_update(Some(&app), info.clone());
+    Ok(info)
 }
 
 #[cfg(desktop)]
 #[tauri::command]
 pub fn get_launcher_update_command() -> Option<crate::utils::background_updater::LauncherUpdate> {
-    None
+    crate::utils::background_updater::ready_update()
 }
 
 #[cfg(desktop)]
 #[tauri::command]
-pub async fn download_and_install_update_command(_app: AppHandle) -> Result<(), CommandError> {
+pub async fn download_and_install_update_command(app: AppHandle) -> Result<(), CommandError> {
+    let beta_channel = State::get()
+        .await?
+        .config_manager
+        .get_config()
+        .await
+        .check_beta_channel;
+    crate::utils::updater_utils::download_and_install_update(&app, beta_channel).await?;
     Ok(())
 }
 

@@ -94,7 +94,7 @@ export function CreditsModal({ isOpen, onClose }: CreditsModalProps) {
               <div className="min-h-[3rem] flex flex-col justify-center">
                 <div className="flex items-baseline gap-2">
                   <h4 className="text-base font-smallcaps text-white tracking-wider">
-                    NoRisk
+                    Vapour Client
                   </h4>
                 </div>
               </div>

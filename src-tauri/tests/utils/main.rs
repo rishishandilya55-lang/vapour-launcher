@@ -24,4 +24,5 @@ mod screen_time;
 mod security_utils;
 mod server_list;
 mod streaming_detect;
+mod updater_selection;
 mod world_utils;

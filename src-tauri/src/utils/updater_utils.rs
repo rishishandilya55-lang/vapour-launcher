@@ -1,25 +1,211 @@
-use crate::config::HTTP_CONNECT_TIMEOUT;
+use crate::config::{HTTP_CLIENT, HTTP_CONNECT_TIMEOUT};
 use crate::error::{AppError, Result as AppResult};
-use log::{debug, error, info, trace};
-use serde::Serialize;
+use log::{debug, error, info, trace, warn};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use tauri_plugin_updater::UpdaterExt;
-use tokio::time::{sleep, Duration};
 
 const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 const UPDATE_CHECK_CACHE_TTL: Duration = Duration::from_secs(60);
+const DEFAULT_GITHUB_RELEASES_URL: &str =
+    "https://api.github.com/repos/rishishandilya55-lang/vapour-launcher/releases?per_page=15";
+
+static UPDATE_INSTALL_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
 struct CachedUpdateCheck {
     checked_at: Instant,
     is_beta_channel: bool,
-    result: Option<UpdateInfo>,
+    result: Option<ResolvedGitHubUpdate>,
 }
 
 static LAST_UPDATE_CHECK: Mutex<Option<CachedUpdateCheck>> = Mutex::new(None);
 
-fn cached_update_check(is_beta_channel: bool) -> Option<Option<UpdateInfo>> {
+#[derive(Clone, Debug, Deserialize)]
+pub struct GitHubAsset {
+    pub name: String,
+    pub browser_download_url: String,
+    #[serde(default)]
+    pub size: u64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct GitHubRelease {
+    pub tag_name: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub body: Option<String>,
+    #[serde(default)]
+    pub prerelease: bool,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default)]
+    pub published_at: Option<String>,
+    #[serde(default)]
+    pub html_url: String,
+    #[serde(default)]
+    pub assets: Vec<GitHubAsset>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedGitHubUpdate {
+    pub version: String,
+    pub tag: String,
+    pub date: Option<String>,
+    pub body: Option<String>,
+    pub asset_name: String,
+    pub download_url: String,
+    pub html_url: String,
+    pub is_prerelease: bool,
+}
+
+impl ResolvedGitHubUpdate {
+    pub fn to_update_info(&self) -> UpdateInfo {
+        UpdateInfo {
+            version: self.version.clone(),
+            date: self.date.clone(),
+            body: self.body.clone(),
+            download_url: Some(self.download_url.clone()),
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+struct UpdaterStatusPayload {
+    message: String,
+    status: String,
+    progress: Option<u64>,
+    total: Option<u64>,
+    chunk: Option<u64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct UpdateInfo {
+    pub version: String,
+    pub date: Option<String>,
+    pub body: Option<String>,
+    pub download_url: Option<String>,
+}
+
+/// Parses a semantic version from a Git release tag or title (e.g. `v0.6.33`, `0.6.33-beta.1`).
+pub fn parse_release_version(tag_or_title: &str) -> Option<semver::Version> {
+    for token in tag_or_title.split(|c: char| c.is_whitespace() || c == '/') {
+        let candidate = token
+            .trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | ',' | ':'))
+            .trim_start_matches('v')
+            .trim_start_matches('V');
+        if let Ok(parsed) = semver::Version::parse(candidate) {
+            return Some(parsed);
+        }
+    }
+    None
+}
+
+/// Selects the matching installer asset from a GitHub release for the given OS/architecture.
+pub fn select_release_asset<'a>(
+    assets: &'a [GitHubAsset],
+    target_os: &str,
+    target_arch: &str,
+) -> Option<&'a GitHubAsset> {
+    let valid_assets: Vec<&GitHubAsset> = assets
+        .iter()
+        .filter(|a| !a.name.ends_with(".sig") && !a.name.ends_with(".sha256"))
+        .collect();
+
+    match target_os {
+        "windows" => valid_assets
+            .iter()
+            .copied()
+            .find(|a| {
+                let lower = a.name.to_ascii_lowercase();
+                lower.ends_with(".exe") && (lower.contains("setup") || lower.contains("windows"))
+            })
+            .or_else(|| {
+                valid_assets
+                    .into_iter()
+                    .find(|a| a.name.to_ascii_lowercase().ends_with(".exe"))
+            }),
+        "linux" => valid_assets
+            .iter()
+            .copied()
+            .find(|a| a.name.to_ascii_lowercase().ends_with(".appimage")),
+        "macos" => {
+            let prefer_arm = target_arch == "aarch64" || target_arch == "arm64";
+            valid_assets
+                .iter()
+                .copied()
+                .find(|a| {
+                    let lower = a.name.to_ascii_lowercase();
+                    if !lower.ends_with(".dmg") {
+                        return false;
+                    }
+                    if prefer_arm {
+                        lower.contains("arm64") || lower.contains("aarch64")
+                    } else {
+                        lower.contains("x86_64") || lower.contains("x64") || lower.contains("intel")
+                    }
+                })
+                .or_else(|| {
+                    valid_assets
+                        .into_iter()
+                        .find(|a| a.name.to_ascii_lowercase().ends_with(".dmg"))
+                })
+        }
+        _ => None,
+    }
+}
+
+/// Picks the highest compatible release strictly newer than `current_version`.
+pub fn select_best_update(
+    releases: &[GitHubRelease],
+    current_version: &str,
+    include_prerelease: bool,
+    target_os: &str,
+    target_arch: &str,
+) -> Option<ResolvedGitHubUpdate> {
+    let current = parse_release_version(current_version)?;
+
+    let mut best: Option<(semver::Version, ResolvedGitHubUpdate)> = None;
+    for release in releases {
+        if release.draft || (!include_prerelease && release.prerelease) {
+            continue;
+        }
+        let Some(version) = parse_release_version(&release.tag_name)
+            .or_else(|| parse_release_version(&release.name))
+        else {
+            continue;
+        };
+        if version <= current {
+            continue;
+        }
+        let Some(asset) = select_release_asset(&release.assets, target_os, target_arch) else {
+            continue;
+        };
+        let resolved = ResolvedGitHubUpdate {
+            version: version.to_string(),
+            tag: release.tag_name.clone(),
+            date: release.published_at.clone(),
+            body: release.body.clone(),
+            asset_name: asset.name.clone(),
+            download_url: asset.browser_download_url.clone(),
+            html_url: release.html_url.clone(),
+            is_prerelease: release.prerelease,
+        };
+        if best
+            .as_ref()
+            .is_none_or(|(best_ver, _)| &version > best_ver)
+        {
+            best = Some((version, resolved));
+        }
+    }
+
+    best.map(|(_, resolved)| resolved)
+}
+
+fn cached_update_check(is_beta_channel: bool) -> Option<Option<ResolvedGitHubUpdate>> {
     let guard = LAST_UPDATE_CHECK.lock().ok()?;
     let cached = guard.as_ref()?;
     if cached.is_beta_channel != is_beta_channel
@@ -30,7 +216,7 @@ fn cached_update_check(is_beta_channel: bool) -> Option<Option<UpdateInfo>> {
     Some(cached.result.clone())
 }
 
-fn remember_update_check(is_beta_channel: bool, result: Option<UpdateInfo>) {
+fn remember_update_check(is_beta_channel: bool, result: Option<ResolvedGitHubUpdate>) {
     if let Ok(mut guard) = LAST_UPDATE_CHECK.lock() {
         *guard = Some(CachedUpdateCheck {
             checked_at: Instant::now(),
@@ -41,206 +227,111 @@ fn remember_update_check(is_beta_channel: bool, result: Option<UpdateInfo>) {
 }
 
 /// Checks if the application is running inside a Flatpak environment.
-///
-/// Flatpak sets the environment variable FLATPAK_ID to the application ID of the running app.
-///
-/// # Returns
-///
-/// * `bool` - `true` if running in Flatpak, `false` otherwise.
 pub fn is_flatpak() -> bool {
     let is_flatpak = std::env::var("FLATPAK_ID").is_ok();
-
     if is_flatpak {
         info!("Flatpak environment detected (FLATPAK_ID environment variable is set).");
     } else {
         trace!("Not running in Flatpak environment (FLATPAK_ID environment variable not found).");
     }
-
     is_flatpak
 }
 
-pub fn build_updater(
+pub async fn fetch_latest_github_update(
     app_handle: &AppHandle,
     is_beta_channel: bool,
-) -> AppResult<tauri_plugin_updater::Updater> {
-    let base_repo_url = if is_beta_channel {
-        "https://api-staging.norisk.gg/api/v1/launcher/releases-v2"
-    } else {
-        "https://api.norisk.gg/api/v1/launcher/releases-v2"
-    };
-
-    let mut platform_specific_target = "{{target}}".to_string(); // Default: Tauri replaces {{target}}
-
-    if cfg!(target_os = "linux") {
-        if std::env::var("APPIMAGE").is_ok() {
-            info!("Linux AppImage detected. Updater will use default target for manifest URL.");
-            // platform_specific_target remains "{{target}}" for AppImage
-        } else {
-            let package_target = match tauri::utils::platform::bundle_type() {
-                Some(tauri::utils::config::BundleType::Rpm) => "rpm",
-                _ => "debian",
-            };
-            info!(
-                "Linux package install detected. Modifying manifest URL to use target: {}",
-                package_target
-            );
-            platform_specific_target = package_target.to_string();
+    bypass_cache: bool,
+) -> AppResult<Option<ResolvedGitHubUpdate>> {
+    if !bypass_cache {
+        if let Some(cached) = cached_update_check(is_beta_channel) {
+            debug!("Update check: serving cached GitHub release result");
+            return Ok(cached);
         }
     }
 
-    // Construct the final update URL string
-    let update_url_str = std::env::var("NRC_UPDATE_ENDPOINT").unwrap_or_else(|_| {
-        format!(
-            "{}/{}/{{{{arch}}}}/{{{{current_version}}}}",
-            base_repo_url, platform_specific_target
-        )
-    });
-
-    trace!("Using update endpoint template: {}", update_url_str);
-
-    let update_url = update_url_str.parse()
-        .map_err(|e| AppError::Other(format!("Failed to parse update URL '{}': {}", update_url_str, e)))?;
-
-    app_handle
-        .updater_builder()
-        .configure_client(|c| c.connect_timeout(HTTP_CONNECT_TIMEOUT))
-        .endpoints(vec![update_url])
-        .map_err(|e| AppError::Other(format!("Failed to set updater endpoints: {}", e)))?
-        .build()
-        .map_err(|e| AppError::Other(format!("Failed to build updater: {}", e)))
-}
-
-/// Checks if an update is available and returns detailed information including the pending update.
-/// This version provides all necessary information to proceed with download/installation without redundancy.
-///
-/// # Arguments
-///
-/// * `app_handle` - The Tauri AppHandle.
-/// * `is_beta_channel` - `true` to check the beta channel, `false` for stable.
-///
-/// # Returns
-///
-/// * `Result<Option<UpdateCheckResult>>` - Detailed update information with the pending update, or None if up to date.
-pub async fn check_update_available_detailed(
-    app_handle: &AppHandle,
-    is_beta_channel: bool,
-) -> AppResult<Option<UpdateCheckResult>> {
     let current_version = app_handle.package_info().version.to_string();
+    let releases_url = std::env::var("VAPOUR_UPDATE_RELEASES_URL")
+        .unwrap_or_else(|_| DEFAULT_GITHUB_RELEASES_URL.to_string());
     let channel = if is_beta_channel { "Beta" } else { "Stable" };
 
     trace!(
-        "Checking for available updates (detailed) (Current: {}). Channel: {}",
-        current_version, channel
+        "[Updater] Checking GitHub releases for updates (current {}, channel {})",
+        current_version,
+        channel
     );
 
-    let updater = build_updater(app_handle, is_beta_channel)?;
+    let req = HTTP_CLIENT
+        .get(&releases_url)
+        .timeout(UPDATE_CHECK_TIMEOUT)
+        .header(
+            reqwest::header::USER_AGENT,
+            format!("VapourLauncher/{}", current_version),
+        )
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json");
 
-    trace!("Updater built successfully. Checking for updates...");
-
-    let check_result = tokio::time::timeout(UPDATE_CHECK_TIMEOUT, updater.check())
+    let response = req
+        .send()
         .await
-        .map_err(|_| {
-            AppError::Other(format!(
-                "Update check timed out after {:?}",
-                UPDATE_CHECK_TIMEOUT
-            ))
-        })?;
+        .map_err(|e| AppError::Other(format!("Failed to check for updates: {}", e)))?;
 
-    match check_result {
-        Ok(Some(update)) => {
-            let update_info = UpdateInfo {
-                version: update.version.clone(),
-                date: update.date.map(|d| format!("{}", d)),
-                body: update.body.clone(),
-                download_url: None, // TODO: Convert update.download_url to String
-            };
-
-            info!(
-                "Update check: {} available (current {}, {} channel, released {:?})",
-                update.version,
-                current_version,
-                channel,
-                update.date
-            );
-            remember_update_check(is_beta_channel, Some(update_info.clone()));
-
-            let result = UpdateCheckResult {
-                update_info,
-                update,
-            };
-
-            Ok(Some(result))
-        }
-        Ok(None) => {
-            info!(
-                "Update check: up to date ({}, {} channel)",
-                current_version, channel
-            );
-            remember_update_check(is_beta_channel, None);
-            Ok(None)
-        }
-        Err(e) => {
-            error!("Error during update check for {} channel: {}", channel, e);
-            Err(AppError::Other(format!("Update check error: {}", e)))
-        }
+    if !response.status().is_success() {
+        return Err(AppError::Other(format!(
+            "Update check returned HTTP {}",
+            response.status()
+        )));
     }
+
+    let releases: Vec<GitHubRelease> = response
+        .json()
+        .await
+        .map_err(|e| AppError::Other(format!("Invalid release feed JSON: {}", e)))?;
+
+    let resolved = select_best_update(
+        &releases,
+        &current_version,
+        is_beta_channel,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    );
+
+    if let Some(ref update) = resolved {
+        info!(
+            "[Updater] Update {} available (current {}, channel {}, asset {})",
+            update.version, current_version, channel, update.asset_name
+        );
+    } else {
+        info!(
+            "[Updater] Up to date (current {}, channel {})",
+            current_version, channel
+        );
+    }
+
+    remember_update_check(is_beta_channel, resolved.clone());
+    Ok(resolved)
 }
 
-/// Checks if an update is available without downloading or installing it.
-///
-/// This function performs the same update check logic as `check_for_updates` but only
-/// returns information about available updates without triggering any downloads.
-/// This is a lightweight version that only returns UpdateInfo.
-///
-/// # Arguments
-///
-/// * `app_handle` - The Tauri AppHandle.
-/// * `is_beta_channel` - `true` to check the beta channel, `false` for stable.
-///
-/// # Returns
-///
-/// * `Result<Option<UpdateInfo>>` - Information about the available update, or None if up to date.
 pub async fn check_update_available(
     app_handle: &AppHandle,
     is_beta_channel: bool,
 ) -> AppResult<Option<UpdateInfo>> {
-    if let Some(cached) = cached_update_check(is_beta_channel) {
-        debug!("Update check: serving cached result");
-        return Ok(cached);
-    }
-    // Use the detailed version but only return the UpdateInfo part
-    match check_update_available_detailed(app_handle, is_beta_channel).await? {
-        Some(result) => Ok(Some(result.update_info)),
-        None => Ok(None),
-    }
+    Ok(
+        fetch_latest_github_update(app_handle, is_beta_channel, false)
+            .await?
+            .map(|u| u.to_update_info()),
+    )
 }
 
-// Define the payload structure for updater status events
-#[derive(Clone, Serialize)] // Add derive macros
-struct UpdaterStatusPayload {
-    message: String,
-    status: String, // Use String for simplicity, map specific statuses when emitting
-    progress: Option<u64>,
-    total: Option<u64>,
-    chunk: Option<u64>,
+pub async fn check_update_available_fresh(
+    app_handle: &AppHandle,
+    is_beta_channel: bool,
+) -> AppResult<Option<UpdateInfo>> {
+    Ok(
+        fetch_latest_github_update(app_handle, is_beta_channel, true)
+            .await?
+            .map(|u| u.to_update_info()),
+    )
 }
 
-// Structure to hold available update information
-#[derive(Clone, Debug, Serialize)]
-pub struct UpdateInfo {
-    pub version: String,
-    pub date: Option<String>,
-    pub body: Option<String>,
-    pub download_url: Option<String>,
-}
-
-// Structure to hold update information along with the pending update
-pub struct UpdateCheckResult {
-    pub update_info: UpdateInfo,
-    pub update: tauri_plugin_updater::Update,
-}
-
-// Helper function to emit status updates
 pub fn emit_status(
     app_handle: &AppHandle,
     status: &str,
@@ -250,7 +341,7 @@ pub fn emit_status(
     let payload = UpdaterStatusPayload {
         message,
         status: status.to_string(),
-        progress: progress_info.map(|(chunk, total)| chunk * 100 / total.max(1)),
+        progress: progress_info.map(|(chunk, total)| chunk.saturating_mul(100) / total.max(1)),
         total: progress_info.map(|(_, total)| total),
         chunk: progress_info.map(|(chunk, _)| chunk),
     };
@@ -259,199 +350,266 @@ pub fn emit_status(
     }
 }
 
-/// Creates and configures the dedicated updater window.
-///
-/// # Arguments
-///
-/// * `app_handle` - The Tauri AppHandle.
-///
-/// # Returns
-///
-/// * `Result<WebviewWindow>` - The created Tauri webview window instance or an error.
 pub fn create_updater_window(app_handle: &AppHandle) -> tauri::Result<WebviewWindow> {
     trace!("Creating updater window...");
     let window = WebviewWindowBuilder::new(
         app_handle,
-        "updater",                              // Unique label
-        WebviewUrl::App("updater.html".into()), // Load local HTML file
+        "updater",
+        WebviewUrl::App("updater.html".into()),
     )
     .title("Vapour Launcher Updater")
     .inner_size(325.0, 400.0)
     .resizable(false)
     .center()
-    .decorations(false) // Optional: remove window chrome
-    .skip_taskbar(false) // Optional: hide from taskbar
-    .always_on_top(false) // Keep updater visible
-    .visible(false) // Start hidden, show when needed
+    .decorations(false)
+    .skip_taskbar(false)
+    .always_on_top(false)
+    .visible(false)
     .build()?;
 
     trace!("Updater window created successfully (label: 'updater').");
     Ok(window)
 }
 
-/// Downloads and installs an available update, then restarts the application.
-/// This is a public version of handle_update for use in commands.
-///
-/// # Arguments
-///
-/// * `app_handle` - The Tauri AppHandle.
-/// * `is_beta_channel` - `true` to check the beta channel, `false` for stable.
-///
-/// # Returns
-///
-/// * `Result<(), AppError>` - Ok if update was successful, Error otherwise.
+struct InstallInFlightGuard;
+impl Drop for InstallInFlightGuard {
+    fn drop(&mut self) {
+        UPDATE_INSTALL_IN_FLIGHT.store(false, Ordering::SeqCst);
+    }
+}
+
 pub async fn download_and_install_update(
     app_handle: &AppHandle,
     is_beta_channel: bool,
 ) -> AppResult<()> {
-    info!("Starting manual update download and installation process...");
+    if UPDATE_INSTALL_IN_FLIGHT.swap(true, Ordering::SeqCst) {
+        return Err(AppError::Other(
+            "An update download is already in progress.".to_string(),
+        ));
+    }
+    let _guard = InstallInFlightGuard;
 
-    if let Some(pending) = crate::utils::background_updater::take_pending() {
-        info!("Installing the already downloaded update {}", pending.update.version);
-        return install_and_restart(&pending.update, &pending.bytes, app_handle);
+    if is_flatpak() {
+        return Err(AppError::Other(
+            "Automatic updates are managed by Flatpak.".to_string(),
+        ));
     }
 
-    // Check for available updates with detailed information
-    match check_update_available_detailed(app_handle, is_beta_channel).await? {
-        Some(update_check_result) => {
-            info!("Update available: {}. Proceeding with download...", update_check_result.update_info.version);
-
-            // Use the update object directly from the check result
-            handle_update(update_check_result.update, app_handle.clone()).await
-        }
-        None => {
-            info!("No update available to download");
-            Err(AppError::Other("No update available".to_string()))
-        }
-    }
-}
-
-/// Versucht, ein gefundenes Update herunterzuladen, zu installieren und ggf. die App neu zu starten.
-async fn handle_update(
-    update: tauri_plugin_updater::Update,
-    app_handle: AppHandle,
-) -> AppResult<()> {
-    info!("Attempting to automatically download and install update...");
     emit_status(
-        &app_handle,
-        "pending",
-        "Update found, preparing download...".to_string(),
+        app_handle,
+        "checking",
+        "Checking for updates...".to_string(),
         None,
     );
 
-    // --- Debug Delay 1 ---
-    #[cfg(debug_assertions)]
-    {
-        info!("DEBUG: Pausing after 'pending' status...");
-        sleep(Duration::from_secs(2)).await;
-    }
-    // --- End Debug Delay ---
-
-    let app_handle_progress = app_handle.clone();
-    let mut total_downloaded: u64 = 0; // Track total downloaded bytes
-
-    // Define closures for download progress and finish
-    let on_chunk = move |chunk_length: usize, content_length: Option<u64>| {
-        let chunk_u64 = chunk_length as u64;
-        total_downloaded += chunk_u64; // Accumulate downloaded bytes
-        let total_u64_opt = content_length;
-
-        if let Some(total_u64) = total_u64_opt {
-            // Use total_downloaded for the message and progress calculation
-            let msg = format!(
-                "Downloading update: {} / {} bytes",
-                total_downloaded, total_u64
-            );
-            // Log the cumulative progress
-            info!("{}", msg);
-            // Pass the cumulative total_downloaded to emit_status
-            emit_status(
-                &app_handle_progress,
-                "downloading",
-                msg,
-                Some((total_downloaded, total_u64)),
-            );
-        } else {
-            // Handle download without total size known
-            let msg = format!("Downloading update: {} bytes", total_downloaded); // Show accumulated bytes
-            info!("{}", msg);
-            let payload = UpdaterStatusPayload {
-                message: msg,
-                status: "downloading".to_string(),
-                progress: None, // No percentage available
-                total: None,
-                chunk: Some(total_downloaded), // Send accumulated bytes
-            };
-            if let Err(e) = app_handle_progress.emit("updater_status", payload) {
-                error!("Failed to emit updater status event (no total): {}", e);
-            }
-        }
-    };
-    let on_download_finish = || {
-        info!("Download complete. Preparing installation...");
+    let Some(update) = fetch_latest_github_update(app_handle, is_beta_channel, true).await? else {
+        emit_status(
+            app_handle,
+            "uptodate",
+            "Vapour Launcher is up to date.".to_string(),
+            None,
+        );
+        return Err(AppError::Other("No update available".to_string()));
     };
 
-    // --- Step 1: Download the update ---
-    info!("Starting update download...");
-    let bytes = update
-        .download(on_chunk, on_download_finish) // Use the download method
-        .await
-        .map_err(|e| {
-            error!("Update download failed: {}", e);
-            // Convert updater::Error to AppError::Other for download step
-            AppError::Other(format!("Updater download error: {}", e))
-        })?;
-    info!(
-        "Update download finished successfully ({} bytes).",
-        bytes.len()
+    emit_status(
+        app_handle,
+        "pending",
+        format!("Preparing update v{}...", update.version),
+        None,
     );
 
-    // --- Debug Delay 2 ---
-    #[cfg(debug_assertions)]
-    {
-        info!("DEBUG: Pausing after download completed...");
-        sleep(Duration::from_secs(2)).await;
-    }
-    // --- End Debug Delay ---
+    let current_version = app_handle.package_info().version.to_string();
+    let mut response = HTTP_CLIENT
+        .get(&update.download_url)
+        .timeout(Duration::from_secs(300))
+        .header(
+            reqwest::header::USER_AGENT,
+            format!("VapourLauncher/{}", current_version),
+        )
+        .send()
+        .await
+        .map_err(|e| {
+            emit_status(
+                app_handle,
+                "error",
+                format!("Update download failed: {}", e),
+                None,
+            );
+            AppError::Other(format!("Update download failed: {}", e))
+        })?;
 
-    install_and_restart(&update, &bytes, &app_handle)
+    if !response.status().is_success() {
+        let err = format!("Download failed with HTTP {}", response.status());
+        emit_status(app_handle, "error", err.clone(), None);
+        return Err(AppError::Other(err));
+    }
+
+    let total_bytes = response.content_length();
+    let mut bytes = Vec::with_capacity(total_bytes.unwrap_or(0) as usize);
+    let mut downloaded: u64 = 0;
+
+    while let Some(chunk) = response.chunk().await.map_err(|e| {
+        emit_status(
+            app_handle,
+            "error",
+            format!("Update stream interrupted: {}", e),
+            None,
+        );
+        AppError::Other(format!("Update download stream error: {}", e))
+    })? {
+        downloaded += chunk.len() as u64;
+        bytes.extend_from_slice(&chunk);
+        if let Some(total) = total_bytes {
+            emit_status(
+                app_handle,
+                "downloading",
+                format!("Downloading v{} ({:.1} MB)...", update.version, downloaded as f64 / 1_048_576.0),
+                Some((downloaded, total)),
+            );
+        } else {
+            emit_status(
+                app_handle,
+                "downloading",
+                format!("Downloading v{} ({} bytes)...", update.version, downloaded),
+                None,
+            );
+        }
+    }
+
+    if bytes.is_empty() {
+        let err = "Downloaded update file was empty.".to_string();
+        emit_status(app_handle, "error", err.clone(), None);
+        return Err(AppError::Other(err));
+    }
+
+    emit_status(
+        app_handle,
+        "installing",
+        format!("Installing Vapour Launcher v{}...", update.version),
+        None,
+    );
+
+    install_downloaded_asset(&update, &bytes, app_handle)
 }
 
-pub fn install_and_restart(
-    update: &tauri_plugin_updater::Update,
+fn validate_asset_bytes(target_os: &str, bytes: &[u8]) -> AppResult<()> {
+    match target_os {
+        "windows" if !bytes.starts_with(b"MZ") => Err(AppError::Other(
+            "Downloaded Windows installer did not have a valid executable header.".to_string(),
+        )),
+        "linux" if !bytes.starts_with(b"\x7fELF") => Err(AppError::Other(
+            "Downloaded Linux AppImage did not have a valid ELF header.".to_string(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+fn install_downloaded_asset(
+    update: &ResolvedGitHubUpdate,
     bytes: &[u8],
     app_handle: &AppHandle,
 ) -> AppResult<()> {
-    info!("Starting update installation...");
-    emit_status(
-        app_handle,
-        "installing",
-        format!("Installing update {}...", update.version),
-        None,
-    );
-    update.install(bytes).map_err(|e| {
-        error!("Update installation failed: {}", e);
-        AppError::Other(format!("Updater install error: {}", e))
-    })?;
+    validate_asset_bytes(std::env::consts::OS, bytes)?;
 
-    emit_status(
-        app_handle,
-        "installing",
-        "Installation complete.".to_string(),
-        None,
-    );
-    emit_status(
-        app_handle,
-        "finished",
-        "Update installed successfully!".to_string(),
-        None,
-    );
-
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "windows")]
     {
-        info!("Attempting to restart the application (non-Windows)...");
-        app_handle.restart();
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x00000008;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+        let installer_path =
+            std::env::temp_dir().join(format!("VapourLauncher-update-{}.exe", update.version));
+        std::fs::write(&installer_path, bytes)?;
+
+        let current_exe_relaunch = std::env::current_exe()
+            .ok()
+            .map(|p| format!(" && start \"\" \"{}\"", p.to_string_lossy()))
+            .unwrap_or_default();
+
+        let cmd_line = format!(
+            "ping -n 3 127.0.0.1 > nul && \"{}\" /S{}",
+            installer_path.to_string_lossy(),
+            current_exe_relaunch
+        );
+
+        std::process::Command::new("cmd")
+            .args(["/C", &cmd_line])
+            .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| AppError::Other(format!("Failed to start installer: {}", e)))?;
+
+        emit_status(
+            app_handle,
+            "finished",
+            "Installer launched — restarting...".to_string(),
+            None,
+        );
+        app_handle.exit(0);
+        return Ok(());
     }
 
-    Ok(())
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        if let Some(appimage_os) = std::env::var_os("APPIMAGE") {
+            let appimage_path = PathBuf::from(appimage_os);
+            let parent = appimage_path.parent().unwrap_or_else(|| Path::new("/tmp"));
+            let staged_path = parent.join(format!(
+                ".{}.update.tmp",
+                appimage_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("VapourLauncher.AppImage")
+            ));
+
+            std::fs::write(&staged_path, bytes)?;
+            std::fs::set_permissions(&staged_path, std::fs::Permissions::from_mode(0o755))?;
+            std::fs::rename(&staged_path, &appimage_path)?;
+
+            emit_status(
+                app_handle,
+                "finished",
+                "Update installed! Restarting...".to_string(),
+                None,
+            );
+            app_handle.restart();
+        } else {
+            let dest_dir = dirs::download_dir().unwrap_or_else(std::env::temp_dir);
+            let dest_path = dest_dir.join(format!("VapourLauncher-{}.AppImage", update.version));
+            std::fs::write(&dest_path, bytes)?;
+            std::fs::set_permissions(&dest_path, std::fs::Permissions::from_mode(0o755))?;
+            emit_status(
+                app_handle,
+                "finished",
+                format!("Downloaded AppImage to {}", dest_path.display()),
+                None,
+            );
+        }
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let dest_dir = dirs::download_dir().unwrap_or_else(std::env::temp_dir);
+        let dest_path = dest_dir.join(format!("VapourLauncher-{}.dmg", update.version));
+        std::fs::write(&dest_path, bytes)?;
+        let _ = std::process::Command::new("open").arg(&dest_path).spawn();
+        emit_status(
+            app_handle,
+            "finished",
+            format!("Opened update image {}", dest_path.display()),
+            None,
+        );
+        return Ok(());
+    }
+
+    #[allow(unreachable_code)]
+    {
+        let _ = (bytes, HTTP_CONNECT_TIMEOUT);
+        Err(AppError::Other(
+            "Self-update is not supported on this platform.".to_string(),
+        ))
+    }
 }
