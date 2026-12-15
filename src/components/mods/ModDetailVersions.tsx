@@ -2,27 +2,22 @@ import { useState, useEffect, useMemo } from "react";
 import { Icon } from "@iconify/react";
 import { toast } from "react-hot-toast";
 import { useTranslation } from "react-i18next";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { UnifiedProjectDetails, UnifiedVersion } from "../../types/unified";
-import { ModPlatform } from "../../types/unified";
 import type { ModrinthSearchHit } from "../../types/modrinth";
 import type { Profile } from "../../types/profile";
 import UnifiedService from "../../services/unified-service";
-import { ModrinthService } from "../../services/modrinth-service";
-import { CurseForgeService } from "../../services/curseforge-service";
 import { useProfileStore } from "../../store/profile-store";
 import { useGlobalModalStore } from "../../hooks/useGlobalModal";
 import { useThemeStore } from "../../store/useThemeStore";
 import { ModrinthQuickInstallProfilesModal } from "../modrinth/v2/ModrinthQuickInstallProfilesModal";
-import { ProgressToast } from "../ui/ProgressToast";
 import { installContentToProfile, installContentToTarget } from "../../services/content-service";
 import { ContentType, type ContentInstallTarget, type InstallContentPayload } from "../../types/content";
-import { EventType, type EventPayload } from "../../types/events";
 import { useNavigate } from "react-router-dom";
 import { TagBadge } from "../ui/TagBadge";
 import { VersionTable } from "./VersionTable";
 import { FilterDropdown } from "../ui/FilterDropdown";
 import { Select, type SelectOption } from "../ui/Select";
+import { installModpackVersion } from "../../utils/modpack-install";
 
 interface ModDetailVersionsProps {
   project: UnifiedProjectDetails;
@@ -73,7 +68,7 @@ function mapProjectTypeToContentType(projectType: string): ContentType | null {
 export function ModDetailVersions({ project, targetProfile, installTarget }: ModDetailVersionsProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { profiles, fetchProfiles } = useProfileStore();
+  const { profiles } = useProfileStore();
   const showModal = useGlobalModalStore(state => state.openModal);
   const hideModal = useGlobalModalStore(state => state.closeModal);
   const { accentColor } = useThemeStore();
@@ -177,84 +172,27 @@ export function ModDetailVersions({ project, targetProfile, installTarget }: Mod
       return;
     }
 
-    const eventId = crypto.randomUUID();
-    const toastId = `install-${eventId}`;
-    let progressUnlisten: UnlistenFn | null = null;
-
     setInstallingModpackVersions(prev => ({ ...prev, [version.id]: true }));
-
     try {
-      const primaryFile = version.files.find(f => f.primary) || version.files[0];
-      const fileName = primaryFile.filename || project.title || "modpack";
-
-      // Set up event listener for progress updates
-      progressUnlisten = await listen<EventPayload>("state_event", (progressEvent) => {
-        const progressPayload = progressEvent.payload;
-        if (progressPayload.event_type !== EventType.TaskProgress) return;
-        if (progressPayload.event_id !== eventId) return;
-
-        const progress = (progressPayload.progress ?? 0) * 100;
-
-        toast.custom(
-          () => <ProgressToast message={`Installing ${fileName}`} progress={progress} />,
-          { id: toastId, duration: Infinity }
-        );
+      const newProfileId = await installModpackVersion({
+        projectId: project.id,
+        projectTitle: searchHit.title || project.title,
+        source: project.source,
+        iconUrl: project.icon_url,
+        version,
+        showModal,
+        hideModal,
+        successMessage: t('mod_detail.install_success', {
+          title: project.title,
+          version: version.version_number,
+        }),
       });
-
-      // Show initial progress toast
-      toast.custom(
-        () => <ProgressToast message={`Installing ${fileName}`} progress={0} />,
-        { id: toastId, duration: Infinity }
-      );
-
-      let newProfileId: string;
-
-      if (project.source === ModPlatform.CurseForge) {
-        const projectId = parseInt(project.id);
-        const fileId = parseInt(version.id);
-
-        if (isNaN(projectId) || isNaN(fileId)) {
-          throw new Error("Invalid project or file ID");
-        }
-
-        newProfileId = await CurseForgeService.downloadAndInstallCurseForgeModpack(
-          projectId,
-          fileId,
-          primaryFile.filename,
-          primaryFile.url,
-          project.icon_url || undefined,
-          primaryFile.size,
-          eventId
-        );
-      } else {
-        newProfileId = await ModrinthService.downloadAndInstallModpack(
-          project.id,
-          version.id,
-          primaryFile.filename,
-          primaryFile.url,
-          project.icon_url || undefined,
-          primaryFile.size,
-          eventId
-        );
+      if (newProfileId) {
+        navigate(`/profilesv2/${newProfileId}`);
       }
-
-      // Clean up listener before showing success
-      if (progressUnlisten) {
-        progressUnlisten();
-        progressUnlisten = null;
-      }
-
-      toast.success(t('mod_detail.install_success', { title: project.title, version: version.version_number }), { id: toastId, duration: 3000 });
-      await fetchProfiles();
-      navigate(`/profilesv2/${newProfileId}`);
     } catch (error: any) {
       console.error("Modpack installation failed:", error);
-      toast.error(t('mod_detail.install_failed', { error: error.message || error }), { id: toastId });
     } finally {
-      // Clean up listener
-      if (progressUnlisten) {
-        progressUnlisten();
-      }
       setInstallingModpackVersions(prev => ({ ...prev, [version.id]: false }));
     }
   };

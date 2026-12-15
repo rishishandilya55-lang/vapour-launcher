@@ -409,6 +409,7 @@ export const ModrinthProjectCardV2 = React.memo<ModrinthProjectCardV2Props>(
             />
           )}
           <ActionButton
+            label={hit.project_type === "modpack" ? "Versions" : undefined}
             icon={
               isLoadingVersions
                 ? "solar:refresh-bold"
@@ -417,7 +418,7 @@ export const ModrinthProjectCardV2 = React.memo<ModrinthProjectCardV2Props>(
                   : "solar:alt-arrow-down-bold"
             }
             iconClassName={isLoadingVersions ? "animate-spin-fast" : ""}
-            variant="icon-only"
+            variant={hit.project_type === "modpack" ? "secondary" : "icon-only"}
             disabled={isLoadingVersions}
             tooltip={isExpanded ? t("modrinth.hide_versions") : t("modrinth.show_versions")}
             onClick={(e) => {

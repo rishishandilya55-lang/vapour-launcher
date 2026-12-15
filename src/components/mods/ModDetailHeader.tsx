@@ -2,26 +2,24 @@ import { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
 import { toast } from "react-hot-toast";
 import { useTranslation } from "react-i18next";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { UnifiedProjectDetails, UnifiedVersion, UnifiedModSearchResult } from "../../types/unified";
 import { ModPlatform } from "../../types/unified";
 import type { AccentColor } from "../../store/useThemeStore";
 import type { Profile } from "../../types/profile";
 import { TagBadge } from "../ui/TagBadge";
 import { ActionButton } from "../ui/ActionButton";
-import { ProgressToast } from "../ui/ProgressToast";
 import { openExternalUrl } from "../../services/tauri-service";
 import { useProfileStore } from "../../store/profile-store";
 import { useGlobalModalStore } from "../../hooks/useGlobalModal";
 import { ModrinthQuickInstallProfilesModal } from "../modrinth/v2/ModrinthQuickInstallProfilesModal";
 import UnifiedService from "../../services/unified-service";
-import { ModrinthService } from "../../services/modrinth-service";
-import { CurseForgeService } from "../../services/curseforge-service";
 import { installContentToProfile, installContentToTarget } from "../../services/content-service";
 import { ContentType, type ContentInstallTarget, type InstallContentPayload } from "../../types/content";
-import { EventType, type EventPayload } from "../../types/events";
 import { useNavigate } from "react-router-dom";
 import { formatCompactNumber } from "../../utils/format-number";
+import { askModpackVersion } from "../modals/ModpackVersionPickerModal";
+import { installModpackVersion } from "../../utils/modpack-install";
+import { sortVersionsNewestFirst } from "../../utils/modpack-version-selection";
 
 interface ModDetailHeaderProps {
   project: UnifiedProjectDetails;
@@ -89,7 +87,7 @@ function findBestVersionForProfile(profile: Profile, versions: UnifiedVersion[])
 export function ModDetailHeader({ project, accentColor, showVersions, onToggleVersions, targetProfile, installTarget }: ModDetailHeaderProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { profiles, fetchProfiles } = useProfileStore();
+  const { profiles } = useProfileStore();
   const showModal = useGlobalModalStore(state => state.openModal);
   const hideModal = useGlobalModalStore(state => state.closeModal);
   const [isInstalling, setIsInstalling] = useState(false);
@@ -126,120 +124,60 @@ export function ModDetailHeader({ project, accentColor, showVersions, onToggleVe
     gallery: project.gallery.map(g => g.url),
   };
 
-  // Handle modpack installation (creates a new profile)
+  // Handle modpack installation with version picker (creates a new profile)
   const handleModpackInstall = async () => {
-    const eventId = crypto.randomUUID();
-    const toastId = `install-${eventId}`;
-    let progressUnlisten: UnlistenFn | null = null;
-
+    const fetchToastId = `modpack-fetch-${project.id}`;
     setIsInstalling(true);
-    toast.loading(t('mod_detail.fetching_versions', { title: project.title }), { id: toastId });
+    toast.loading(t('mod_detail.fetching_versions', { title: project.title }), { id: fetchToastId });
 
+    let sortedVersions: UnifiedVersion[];
     try {
       const response = await UnifiedService.getModVersions({
         source: project.source,
         project_id: project.id,
+        limit: 50,
       });
-      const allVersions = response.versions;
-
-      if (!allVersions || allVersions.length === 0) {
+      if (!response.versions || response.versions.length === 0) {
         throw new Error(t('mod_detail.no_versions_found'));
       }
+      sortedVersions = sortVersionsNewestFirst(response.versions);
+      toast.dismiss(fetchToastId);
+    } catch (error: any) {
+      toast.error(t('mod_detail.modpack_install_failed', { error: error?.message || error }), { id: fetchToastId });
+      setIsInstalling(false);
+      return;
+    }
 
-      // Sort all versions by date published, newest first
-      const sortedVersions = allVersions.sort((a, b) =>
-        new Date(b.date_published).getTime() - new Date(a.date_published).getTime()
-      );
+    setIsInstalling(false);
+    const chosenVersion = await askModpackVersion(showModal, hideModal, {
+      modalId: `mod-detail-version-picker-${project.id}`,
+      projectTitle: project.title,
+      projectId: project.id,
+      source: project.source,
+      initialVersions: sortedVersions,
+    });
+    if (!chosenVersion) {
+      return;
+    }
 
-      // Try to find the latest 'release' version
-      let latestVersion = sortedVersions.find(v => v.release_type === 'release');
-      if (!latestVersion) {
-        latestVersion = sortedVersions[0];
-      }
-
-      if (!latestVersion?.files?.length) {
-        throw new Error(t('mod_detail.no_files_in_version'));
-      }
-
-      const primaryFile = latestVersion.files.find(f => f.primary) || latestVersion.files[0];
-      if (!primaryFile) {
-        throw new Error(t('mod_detail.no_primary_file'));
-      }
-
-      const fileName = primaryFile.filename || project.title || "modpack";
-
-      // Set up event listener for progress updates
-      progressUnlisten = await listen<EventPayload>("state_event", (progressEvent) => {
-        const progressPayload = progressEvent.payload;
-        if (progressPayload.event_type !== EventType.TaskProgress) return;
-        if (progressPayload.event_id !== eventId) return;
-
-        const progress = (progressPayload.progress ?? 0) * 100; // Convert 0-1 to 0-100
-
-        // Update toast with progress
-        toast.custom(
-          () => <ProgressToast message={`Installing ${fileName}`} progress={progress} />,
-          { id: toastId, duration: Infinity }
-        );
+    setIsInstalling(true);
+    try {
+      const newProfileId = await installModpackVersion({
+        projectId: project.id,
+        projectTitle: project.title,
+        source: project.source,
+        iconUrl: project.icon_url,
+        version: chosenVersion,
+        showModal,
+        hideModal,
+        successMessage: t('mod_detail.installed_as_profile', { title: project.title }),
       });
-
-      // Show initial progress toast
-      toast.custom(
-        () => <ProgressToast message={`Installing ${fileName}`} progress={0} />,
-        { id: toastId, duration: Infinity }
-      );
-
-      let newProfileId: string;
-
-      if (project.source === ModPlatform.CurseForge) {
-        const projectId = parseInt(project.id);
-        const fileId = parseInt(latestVersion.id);
-
-        if (isNaN(projectId) || isNaN(fileId)) {
-          throw new Error(t('mod_detail.invalid_curseforge_ids'));
-        }
-
-        newProfileId = await CurseForgeService.downloadAndInstallCurseForgeModpack(
-          projectId,
-          fileId,
-          primaryFile.filename,
-          primaryFile.url,
-          project.icon_url || undefined,
-          primaryFile.size,
-          eventId
-        );
-      } else {
-        newProfileId = await ModrinthService.downloadAndInstallModpack(
-          project.id,
-          latestVersion.id,
-          primaryFile.filename,
-          primaryFile.url,
-          project.icon_url || undefined,
-          primaryFile.size,
-          eventId
-        );
+      if (newProfileId) {
+        navigate(`/profilesv2/${newProfileId}`);
       }
-
-      // Clean up listener before showing success
-      if (progressUnlisten) {
-        progressUnlisten();
-        progressUnlisten = null;
-      }
-
-      toast.success(t('mod_detail.installed_as_profile', { title: project.title }), { id: toastId, duration: 3000 });
-
-      // Refresh profiles and navigate
-      await fetchProfiles();
-      navigate(`/profilesv2/${newProfileId}`);
-
     } catch (error: any) {
       console.error("Modpack installation failed:", error);
-      toast.error(t('mod_detail.modpack_install_failed', { error: error.message || error }), { id: toastId });
     } finally {
-      // Clean up listener
-      if (progressUnlisten) {
-        progressUnlisten();
-      }
       setIsInstalling(false);
     }
   };
@@ -460,8 +398,9 @@ export function ModDetailHeader({ project, accentColor, showVersions, onToggleVe
                 onClick={handleInstallClick}
               />
               <ActionButton
+                label={isModpack ? (showVersions ? "Hide Versions" : "Versions") : undefined}
                 icon={showVersions ? "solar:alt-arrow-up-bold" : "solar:alt-arrow-down-bold"}
-                variant="icon-only"
+                variant={isModpack ? "secondary" : "icon-only"}
                 tooltip={showVersions ? t("modrinth.hide_versions") : t("modrinth.show_versions")}
                 onClick={onToggleVersions}
                 size="sm"

@@ -12,7 +12,6 @@ import {
 } from '../../../utils/mod-install';
 import UnifiedService from '../../../services/unified-service';
 import { ModrinthService } from '../../../services/modrinth-service';
-import { CurseForgeService } from '../../../services/curseforge-service';
 import type {
   UnifiedModSearchResult,
   UnifiedModSearchResponse,
@@ -44,9 +43,6 @@ const convertToUnifiedProjectType = (modrinthType: ModrinthProjectType): Unified
 };
 import * as ProfileService from '../../../services/profile-service';
 import { toast } from 'react-hot-toast';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { EventType, type EventPayload } from '../../../types/events';
-import { ProgressToast } from '../../ui/ProgressToast';
 import { ModrinthQuickInstallModalV2 } from './ModrinthQuickInstallModalV2'; // Import the quick install modal
 // Removed ModrinthInstallModalV2 - now using the universal ModrinthQuickInstallProfilesModal
 import { ModrinthFilterSidebarV2 } from './ModrinthFilterSidebarV2'; // Import the new sidebar component
@@ -84,11 +80,9 @@ import { useThemeStore } from '../../../store/useThemeStore';
 import { handleIrisCheckAndShowModal } from '../../../utils/iris-detection.tsx';
 import { parseErrorMessage } from "../../../utils/error-utils";
 import { useTranslation } from "react-i18next";
-import { askVapourClientInclusion } from '../../modals/VapourClientPromptModal';
-import {
-  isUnifiedVersionVapourSupported,
-  isVapourSupportedTarget,
-} from '../../../utils/vapour-compatibility';
+import { askModpackVersion } from '../../modals/ModpackVersionPickerModal';
+import { installModpackVersion } from '../../../utils/modpack-install';
+import { sortVersionsNewestFirst } from '../../../utils/modpack-version-selection';
 
 // Remove any other stray imports of uninstallContentFromProfile below this point
 
@@ -754,7 +748,14 @@ export function ModrinthSearchV2({
       console.log(`Fetching versions for project: ${projectId}`);
       const response = await UnifiedService.getModVersions({
         source: modSource,
-        project_id: projectId
+        project_id: projectId,
+        ...(modSource === ModPlatform.CurseForge && selectedGameVersions.length > 0
+          ? { game_versions: selectedGameVersions }
+          : {}),
+        ...(modSource === ModPlatform.CurseForge && currentSelectedLoaders.length > 0
+          ? { loaders: currentSelectedLoaders }
+          : {}),
+        limit: 50,
       });
 
       // Add NoRisk status to each version
@@ -2034,57 +2035,6 @@ export function ModrinthSearchV2({
     }));
   };
 
-  const resolveModpackVapourChoice = async (
-    title: string,
-    version?: Partial<UnifiedVersion> | null,
-    key?: string,
-  ): Promise<{ cancelled: boolean; choice: boolean | undefined }> => {
-    if (!isUnifiedVersionVapourSupported(version)) {
-      return { cancelled: false, choice: undefined };
-    }
-    const picked = await askVapourClientInclusion(showModal, hideModal, {
-      modalId: `vapour-modpack-choice-${key ?? title}`,
-      subjectName: title,
-      isModpack: true,
-      allowCancel: true,
-    });
-    if (picked === null) {
-      return { cancelled: true, choice: undefined };
-    }
-    return { cancelled: false, choice: picked };
-  };
-
-  const applyOrPromptProfileVapourChoice = async (
-    newProfileId: string,
-    preselectedChoice: boolean | undefined,
-  ) => {
-    if (preselectedChoice !== undefined) {
-      await useProfileStore
-        .getState()
-        .patchProfile(newProfileId, { use_vapour_client: preselectedChoice });
-      return;
-    }
-    const createdProfile = await useProfileStore
-      .getState()
-      .getProfile(newProfileId)
-      .catch(() => null);
-    if (
-      createdProfile &&
-      !createdProfile.is_standard_version &&
-      isVapourSupportedTarget(createdProfile.game_version, createdProfile.loader)
-    ) {
-      const picked = await askVapourClientInclusion(showModal, hideModal, {
-        modalId: `vapour-modpack-post-${newProfileId}`,
-        subjectName: createdProfile.name,
-        isModpack: true,
-        allowCancel: false,
-      });
-      await useProfileStore
-        .getState()
-        .patchProfile(newProfileId, { use_vapour_client: Boolean(picked) });
-    }
-  };
-
   const handleInstallModpackAsProfile = async (project: UnifiedModSearchResult | any) => {
     if (project.project_type !== 'modpack') {
       toast.error(t('content.install.modpack_handler_warning'));
@@ -2093,144 +2043,59 @@ export function ModrinthSearchV2({
       }
       return;
     }
-    const eventId = crypto.randomUUID();
-    const toastId = `install-${eventId}`;
-    let progressUnlisten: UnlistenFn | null = null;
 
-    setInstallingModpackAsProfile(prev => ({ ...prev, [project.project_id]: true })); // Start loading
-    toast.loading(t('content.install.fetching_versions', { title: project.title }), { id: toastId });
+    const loadingToastId = `fetch-versions-${project.project_id}`;
+    setInstallingModpackAsProfile(prev => ({ ...prev, [project.project_id]: true }));
+    toast.loading(t('content.install.fetching_versions', { title: project.title }), { id: loadingToastId });
 
+    let sortedVersions: UnifiedVersion[];
     try {
       const response = await UnifiedService.getModVersions({
         source: project.source,
-        project_id: project.project_id
+        project_id: project.project_id,
+        ...(project.source === ModPlatform.CurseForge && selectedGameVersions.length > 0
+          ? { game_versions: selectedGameVersions }
+          : {}),
+        ...(project.source === ModPlatform.CurseForge && currentSelectedLoaders.length > 0
+          ? { loaders: currentSelectedLoaders }
+          : {}),
+        limit: 50,
       });
       const allVersions = response.versions;
-
       if (!allVersions || allVersions.length === 0) {
         throw new Error(t('content.install.modpack_no_versions'));
       }
-
-      // Sort all versions by date published, newest first
-      const sortedVersions = allVersions.sort((a, b) => new Date(b.date_published).getTime() - new Date(a.date_published).getTime());
-
-      // Try to find the latest 'release' version
-      let latestVersion = sortedVersions.find(v => v.release_type === 'release');
-
-      // If no release version is found, fall back to the absolute latest version
-      if (!latestVersion) {
-        latestVersion = sortedVersions[0];
-      }
-
-      if (!latestVersion || !latestVersion.files || latestVersion.files.length === 0) { throw new Error(t('content.install.modpack_no_files')); }
-      const primaryFile = latestVersion.files.find(f => f.primary) || latestVersion.files[0];
-      if (!primaryFile) { throw new Error(t('content.install.no_primary_file', { title: project.title })); }
-
-      const { cancelled, choice: vapourChoice } = await resolveModpackVapourChoice(
-        project.title,
-        latestVersion,
-        project.project_id,
-      );
-      if (cancelled) {
-        toast.dismiss(toastId);
-        return;
-      }
-
-      const fileName = primaryFile.filename || project.title || "modpack";
-
-      // Set up event listener for progress updates
-      progressUnlisten = await listen<EventPayload>("state_event", (progressEvent) => {
-        const progressPayload = progressEvent.payload;
-        if (progressPayload.event_type !== EventType.TaskProgress) return;
-        if (progressPayload.event_id !== eventId) return;
-
-        const progress = (progressPayload.progress ?? 0) * 100;
-
-        toast.custom(
-          () => <ProgressToast message={`Installing ${fileName}`} progress={progress} />,
-          { id: toastId, duration: Infinity }
-        );
-      });
-
-      // Show initial progress toast
-      toast.custom(
-        () => <ProgressToast message={`Installing ${fileName}`} progress={0} />,
-        { id: toastId, duration: Infinity }
-      );
-
-      let newProfileId: string;
-
-      // Choose the appropriate service based on modSource
-      if (modSource === ModPlatform.CurseForge) {
-        // For CurseForge, we need projectId and fileId as numbers
-        const projectId = parseInt(project.project_id);
-        const fileId = parseInt(latestVersion.id);
-
-        if (isNaN(projectId) || isNaN(fileId)) {
-          throw new Error("Invalid project or file ID for CurseForge modpack");
-        }
-
-        newProfileId = await CurseForgeService.downloadAndInstallCurseForgeModpack(
-          projectId,
-          fileId,
-          primaryFile.filename,
-          primaryFile.url,
-          project.icon_url || undefined,
-          primaryFile.size,
-          eventId
-        );
-      } else {
-        // Default to Modrinth
-        newProfileId = await ModrinthService.downloadAndInstallModpack(
-          project.project_id,
-          latestVersion.id,
-          primaryFile.filename,
-          primaryFile.url,
-          project.icon_url || undefined,
-          primaryFile.size,
-          eventId
-        );
-      }
-
-      // Clean up listener before showing success
-      if (progressUnlisten) {
-        progressUnlisten();
-        progressUnlisten = null;
-      }
-
-      await applyOrPromptProfileVapourChoice(newProfileId, vapourChoice);
-
-      toast.success(t('content.install.modpack_success', { title: project.title }), { id: toastId, duration: 3000 });
-
-      try {
-        // Wait for the profile list to be updated in the global store
-        await useProfileStore.getState().fetchProfiles();
-        const updatedProfiles = useProfileStore.getState().profiles;
-        setInternalProfiles(updatedProfiles); // Sync local state
-
-        // Now it's safe to navigate
-        navigate(`/profilesv2/${newProfileId}`);
-      } catch (profileError) {
-        console.error("Failed to refresh profiles list internally:", profileError);
-        toast.error(t('content.install.profile_refresh_failed'));
-      }
-
-      // Conditionally call onInstallSuccess
-      if (project.project_type !== 'modpack' && onInstallSuccess) {
-        onInstallSuccess();
-      }
-      // For modpacks, onInstallSuccess is intentionally skipped to prevent page reload,
-      // as internalProfiles state is updated directly.
-
+      sortedVersions = sortVersionsNewestFirst(allVersions);
+      toast.dismiss(loadingToastId);
     } catch (err: any) {
-      console.error("Failed to install modpack as profile:", err);
-      toast.error(t('content.install.modpack_error', { title: project.title, error: err.message || 'Unknown error' }), { id: toastId });
+      toast.error(
+        t('content.install.modpack_error', { title: project.title, error: err?.message || 'Unknown error' }),
+        { id: loadingToastId },
+      );
+      setInstallingModpackAsProfile(prev => ({ ...prev, [project.project_id]: false }));
+      return;
+    }
+
+    setInstallingModpackAsProfile(prev => ({ ...prev, [project.project_id]: false }));
+
+    const chosenVersion = await askModpackVersion(showModal, hideModal, {
+      modalId: `modpack-version-picker-${project.project_id}`,
+      projectTitle: project.title,
+      projectId: project.project_id,
+      source: project.source,
+      initialVersions: sortedVersions,
+      initialGameVersions: selectedGameVersions,
+      initialLoaders: currentSelectedLoaders,
+    });
+    if (!chosenVersion) {
+      return;
+    }
+
+    setInstallingModpackAsProfile(prev => ({ ...prev, [project.project_id]: true }));
+    try {
+      await handleInstallModpackVersionAsProfile(project, chosenVersion);
     } finally {
-      // Clean up listener
-      if (progressUnlisten) {
-        progressUnlisten();
-      }
-      setInstallingModpackAsProfile(prev => ({ ...prev, [project.project_id]: false })); // Stop loading
+      setInstallingModpackAsProfile(prev => ({ ...prev, [project.project_id]: false }));
     }
   };
 
@@ -2247,123 +2112,32 @@ export function ModrinthSearchV2({
       return;
     }
 
-    const eventId = crypto.randomUUID();
-    const toastId = `install-${eventId}`;
-    let progressUnlisten: UnlistenFn | null = null;
-
-    setInstallingModpackVersion(prev => ({ ...prev, [version.id]: true })); // Start loading for this modpack version
-
-    const primaryFile = version.files.find(f => f.primary) || version.files[0];
-    if (!primaryFile) {
-      setInstallingModpackVersion(prev => ({ ...prev, [version.id]: false }));
-      toast.error(t('content.install.no_primary_file_version'));
-      return;
-    }
-
-    const fileName = primaryFile.filename || project.title || "modpack";
-
+    setInstallingModpackVersion(prev => ({ ...prev, [version.id]: true }));
     try {
-      const { cancelled, choice: vapourChoice } = await resolveModpackVapourChoice(
-        project.title,
+      const newProfileId = await installModpackVersion({
+        projectId: project.project_id,
+        projectTitle: project.title,
+        source: project.source ?? modSource,
+        iconUrl: project.icon_url,
         version,
-        version.id,
-      );
-      if (cancelled) {
+        showModal,
+        hideModal,
+        successMessage: t('content.install.modpack_version_success', {
+          title: project.title,
+          version: version.version_number,
+        }),
+      });
+      if (!newProfileId) {
         return;
       }
 
-      // Set up event listener for progress updates
-      progressUnlisten = await listen<EventPayload>("state_event", (progressEvent) => {
-        const progressPayload = progressEvent.payload;
-        if (progressPayload.event_type !== EventType.TaskProgress) return;
-        if (progressPayload.event_id !== eventId) return;
-
-        const progress = (progressPayload.progress ?? 0) * 100;
-
-        toast.custom(
-          () => <ProgressToast message={`Installing ${fileName}`} progress={progress} />,
-          { id: toastId, duration: Infinity }
-        );
-      });
-
-      // Show initial progress toast
-      toast.custom(
-        () => <ProgressToast message={`Installing ${fileName}`} progress={0} />,
-        { id: toastId, duration: Infinity }
-      );
-
-      let newProfileId: string;
-
-      // Choose the appropriate service based on modSource
-      if (modSource === ModPlatform.CurseForge) {
-        // For CurseForge, we need projectId and fileId as numbers
-        const projectId = parseInt(project.project_id);
-        const fileId = parseInt(version.id);
-
-        if (isNaN(projectId) || isNaN(fileId)) {
-          throw new Error("Invalid project or file ID for CurseForge modpack");
-        }
-
-        newProfileId = await CurseForgeService.downloadAndInstallCurseForgeModpack(
-          projectId,
-          fileId,
-          primaryFile.filename,
-          primaryFile.url,
-          project.icon_url || undefined,
-          primaryFile.size,
-          eventId
-        );
-      } else {
-        // Default to Modrinth
-        newProfileId = await ModrinthService.downloadAndInstallModpack(
-          project.project_id,
-          version.id,
-          primaryFile.filename,
-          primaryFile.url,
-          project.icon_url || undefined,
-          primaryFile.size,
-          eventId
-        );
-      }
-
-      // Clean up listener before showing success
-      if (progressUnlisten) {
-        progressUnlisten();
-        progressUnlisten = null;
-      }
-
-      await applyOrPromptProfileVapourChoice(newProfileId, vapourChoice);
-
-      toast.success(t('content.install.modpack_version_success', { title: project.title, version: version.version_number }), { id: toastId, duration: 3000 });
-
-      try {
-        // Wait for the profile list to be updated in the global store
-        await useProfileStore.getState().fetchProfiles();
-        const updatedProfiles = useProfileStore.getState().profiles;
-        setInternalProfiles(updatedProfiles); // Sync local state
-
-        // Now it's safe to navigate
-        navigate(`/profilesv2/${newProfileId}`);
-      } catch (profileError) {
-        console.error("Failed to refresh profiles list internally:", profileError);
-        toast.error(t('content.install.profile_refresh_failed'));
-      }
-
-      // Conditionally call onInstallSuccess
-      if (project.project_type !== 'modpack' && onInstallSuccess) {
-        onInstallSuccess();
-      }
-      // For modpacks, onInstallSuccess is intentionally skipped.
-
+      const updatedProfiles = useProfileStore.getState().profiles;
+      setInternalProfiles(updatedProfiles);
+      navigate(`/profilesv2/${newProfileId}`);
     } catch (err: any) {
       console.error("Failed to install modpack version as profile:", err);
-      toast.error(t('content.install.modpack_error', { title: project.title, error: err.message || 'Unknown error' }), { id: toastId });
     } finally {
-      // Clean up listener
-      if (progressUnlisten) {
-        progressUnlisten();
-      }
-      setInstallingModpackVersion(prev => ({ ...prev, [version.id]: false })); // Stop loading for this modpack version
+      setInstallingModpackVersion(prev => ({ ...prev, [version.id]: false }));
     }
   };
 
