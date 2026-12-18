@@ -930,6 +930,12 @@ pub fn run() {
             #[cfg(desktop)]
             commands::vapour_commands::get_vapour_cdn_status,
             #[cfg(desktop)]
+            commands::vapour_commands::get_cached_vapour_versions,
+            #[cfg(desktop)]
+            commands::vapour_commands::refresh_vapour_versions,
+            #[cfg(desktop)]
+            commands::vapour_commands::install_vapour_version,
+            #[cfg(desktop)]
             commands::vapour_commands::sync_vapour_client_mods,
             get_capes_by_hashes,
             get_owned_vanilla_capes,

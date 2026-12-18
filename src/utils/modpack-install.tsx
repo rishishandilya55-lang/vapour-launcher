@@ -48,6 +48,7 @@ export async function installModpackVersion({
     const picked = await askVapourClientInclusion(showModal, hideModal, {
       modalId: `vapour-modpack-choice-${projectId}-${version.id}`,
       subjectName: `${projectTitle} (${version.version_number})`,
+      gameVersion: version.game_versions?.[0],
       isModpack: true,
       allowCancel: true,
     });
@@ -130,6 +131,7 @@ export async function installModpackVersion({
         const picked = await askVapourClientInclusion(showModal, hideModal, {
           modalId: `vapour-modpack-post-${newProfileId}`,
           subjectName: created.name,
+          gameVersion: created.game_version,
           isModpack: true,
           allowCancel: false,
         });

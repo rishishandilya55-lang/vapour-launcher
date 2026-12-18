@@ -94,7 +94,7 @@ export function VapourCdnStatusBadge({
           type="button"
           onClick={onSyncNow}
           disabled={syncing}
-          title="Sync 1.21.4 client JAR & mods"
+          title="Sync Vapour client JAR & mods"
           className={cn(
             "no-radius inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors disabled:opacity-50",
             hasUpdate

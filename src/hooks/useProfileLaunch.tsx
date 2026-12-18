@@ -311,6 +311,7 @@ export function useProfileLaunch(options: UseProfileLaunchOptions) {
         const includeVapour = await askVapourClientInclusion(showModal, hideModal, {
           modalId: `vapour-opt-in-${profileId}`,
           subjectName: liveProfile.name,
+          gameVersion: liveProfile.game_version,
           isModpack: Boolean(liveProfile.modpack_info),
           allowCancel: true,
         });

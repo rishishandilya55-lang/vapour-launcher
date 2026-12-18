@@ -5,15 +5,44 @@ import { cn } from "../../lib/utils";
 import { useProfileStore } from "../../store/profile-store";
 import { useMinecraftAuthStore } from "../../store/minecraft-auth-store";
 import { useLaunchStateStore, LaunchState } from "../../store/launch-state-store";
+import { useVapourVersionsStore } from "../../store/vapour-versions-store";
+import { isVapourSupportedTarget } from "../../utils/vapour-compatibility";
 import { useProfileLaunch } from "../../hooks/useProfileLaunch";
-import { useThemeStore } from "../../store/useThemeStore";
 import { PlayerRig, PLAY_RIG_OUTLINE } from "../launcher/PlayerRig";
-import { RetroGridEffect } from "../effects/RetroGridEffect";
 import { DashboardBottom } from "../dashboard/DashboardBottom";
-import { PartnerServerCard } from "../dashboard/PartnerServerCard";
+import { DashboardRail } from "../dashboard/DashboardRail";
 import { PARTNER_SERVERS } from "../../config/vapour-brand";
+import { PlayerHead } from "../common/PlayerHead";
+import type { Profile } from "../../types/profile";
 
-const DEFAULT_VAPOUR_PROFILE_ID = "01950000-7661-706f-7572-313231340001";
+function formatSizeMb(bytes: number | null | undefined): string | null {
+  if (!bytes || bytes <= 0) return null;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatLastPlayed(value: string | null | undefined): string {
+  if (!value) return "Not played yet";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Not played yet";
+  const diff = Date.now() - date.getTime();
+  if (diff < 60_000) return "just now";
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}mo ago`;
+  return `${Math.floor(months / 12)}y ago`;
+}
+
+function formatPlaytime(seconds: number | undefined): string {
+  if (!seconds || seconds <= 0) return "0h played";
+  const hours = seconds / 3600;
+  if (hours < 1) return `${Math.max(1, Math.round(seconds / 60))}m played`;
+  return `${hours.toFixed(hours < 10 ? 1 : 0)}h played`;
+}
 
 export function PlayTab() {
   const navigate = useNavigate();
@@ -24,31 +53,43 @@ export function PlayTab() {
     loading: profilesLoading,
   } = useProfileStore();
   const activeAccount = useMinecraftAuthStore((s) => s.activeAccount);
-  const staticBackground = useThemeStore((s) => s.staticBackground);
-  const accentColor = useThemeStore((s) => s.accentColor);
 
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const profileDropdownRef = useRef<HTMLDivElement>(null);
 
+  const {
+    versions: discoveredVersions,
+    installingVersion,
+    online: discoveryOnline,
+    loading: discoveryLoading,
+    refreshFromWorker: refreshDiscoveredVersions,
+    installVersion: installDiscoveredVersion,
+  } = useVapourVersionsStore();
+
+  const discoveredIds = useMemo(
+    () => discoveredVersions.map((v) => v.id),
+    [discoveredVersions],
+  );
+
   useEffect(() => {
     if (!selectedProfile && profiles.length > 0) {
+      const latestDiscoveredId = discoveredVersions[0]?.profileId;
       const preferred =
-        profiles.find((p) => p.id === DEFAULT_VAPOUR_PROFILE_ID) ||
+        (latestDiscoveredId && profiles.find((p) => p.id === latestDiscoveredId)) ||
         profiles.find((p) => p.norisk_information?.is_main_version) ||
-        profiles.find((p) => p.game_version === "1.21.4") ||
+        profiles.find((p) => isVapourSupportedTarget(p.game_version, p.loader, discoveredIds)) ||
         profiles[0];
       if (preferred) {
         setSelectedProfile(preferred);
       }
     }
-  }, [profiles, selectedProfile, setSelectedProfile]);
+  }, [profiles, selectedProfile, setSelectedProfile, discoveredVersions, discoveredIds]);
 
   const activeProfile = selectedProfile ?? profiles[0] ?? null;
   const profileId = activeProfile?.id ?? "";
   const isVapourSupported = Boolean(
     activeProfile &&
-    activeProfile.game_version === "1.21.4" &&
-    activeProfile.loader === "fabric",
+    isVapourSupportedTarget(activeProfile.game_version, activeProfile.loader, discoveredIds),
   );
 
   const { handleLaunch, handleQuickPlayLaunch, isLaunching, statusMessage, launchState } =
@@ -89,234 +130,398 @@ export function PlayTab() {
   const playerName =
     activeAccount?.minecraft_username || activeAccount?.username || "Steve";
 
+  const quickProfiles = profiles.slice(0, 3);
+  const serverFill = PARTNER_SERVERS.slice(0, Math.max(0, 3 - quickProfiles.length));
+
+  const handleProfileQuickCard = (profile: Profile) => {
+    if (profile.id !== activeProfile?.id) {
+      setSelectedProfile(profile);
+      return;
+    }
+    if (!isBusy && !isRunning) void handleLaunch();
+  };
+
   return (
     <div className="flex-1 min-h-0 h-full overflow-y-auto custom-scrollbar">
-      <div className="min-h-full w-full max-w-6xl mx-auto px-6 py-5 flex flex-col gap-5">
-        {/* Large Global-Themed Hero Launch Pad + Partnered Server Side Panel */}
-        <div className="flex-1 min-h-[340px] flex flex-col lg:flex-row gap-5 items-stretch">
-        <section className="vapour-launch-hero relative flex-1 min-w-0 min-h-[340px] rounded-2xl overflow-hidden flex flex-col">
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 z-0 opacity-40"
-          >
-            <RetroGridEffect
-              renderMode="both"
-              isAnimationEnabled={!staticBackground}
-              customGridLineColor={`${accentColor.value}2e`}
-            />
-          </div>
+      <div className="min-h-full w-full max-w-[1400px] mx-auto px-7 py-5 flex flex-col gap-6">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_310px] gap-6 items-start">
+          <div className="min-w-0 flex flex-col gap-4">
+            {/* Hero */}
+            <section className="vapour-hero vapour-round-2xl relative overflow-hidden min-h-[350px] lg:min-h-[380px] flex flex-col">
+              <img
+                src="/images/hero-bg.png"
+                alt=""
+                aria-hidden
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55"
+              />
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background:
+                    "linear-gradient(100deg, rgba(8,9,12,0.94) 0%, rgba(8,9,12,0.74) 42%, rgba(8,9,12,0.38) 100%)",
+                }}
+              />
 
-          <div
-            aria-hidden
-            className="pointer-events-none absolute -top-28 left-1/3 w-[520px] h-[340px] rounded-full blur-[110px] opacity-25"
-            style={{
-              background:
-                "radial-gradient(circle, rgba(var(--accent-rgb), 0.55) 0%, transparent 72%)",
-            }}
-          />
+              <div className="relative z-10 flex flex-1 flex-col justify-center px-7 py-6 gap-4">
+                {/* Main hero body: character left, content right */}
+                <div className="flex flex-1 items-center gap-4 lg:gap-7">
+                  <div className="flex-shrink-0 flex items-center justify-center">
+                    <PlayerRig
+                      playerName={playerName}
+                      outline={PLAY_RIG_OUTLINE}
+                      scale={0.6}
+                    />
+                  </div>
 
-          <div className="relative z-10 flex-1 px-8 py-6 flex flex-col justify-between gap-4">
-            {/* Clean Top Bar: Profile Selector */}
-            <div className="flex items-center justify-between gap-3">
-              <div ref={profileDropdownRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setIsProfileMenuOpen((v) => !v)}
-                  className="no-radius inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[rgba(var(--accent-rgb),0.1)] hover:bg-[rgba(var(--accent-rgb),0.18)] border border-[rgba(var(--accent-rgb),0.26)] hover:border-[rgba(var(--accent-rgb),0.5)] text-xs font-medium text-zinc-100 transition-colors"
-                >
-                  <Icon
-                    icon="solar:layers-minimalistic-bold"
-                    className="w-3.5 h-3.5 text-[var(--accent-light)]"
-                  />
-                  <span className="max-w-[200px] truncate">
-                    {activeProfile
-                      ? activeProfile.name
-                      : profilesLoading
-                        ? "Loading..."
-                        : "Select Profile"}
-                  </span>
-                  <Icon
-                    icon="solar:alt-arrow-down-bold"
-                    className={cn(
-                      "w-3 h-3 text-zinc-300 transition-transform",
-                      isProfileMenuOpen && "rotate-180",
-                    )}
-                  />
-                </button>
+                  <div className="min-w-0 flex-1 flex flex-col items-start gap-3.5">
+                    <h2 className="font-smallcaps text-4xl sm:text-5xl lg:text-[56px] font-bold tracking-tight text-white leading-[0.95] drop-shadow-[0_4px_18px_rgba(0,0,0,0.6)]">
+                      {playerName}
+                    </h2>
 
-                {isProfileMenuOpen && profiles.length > 0 && (
-                  <div className="vapour-glass absolute left-0 mt-2 w-72 rounded-xl p-1.5 z-50">
-                    <div className="max-h-56 overflow-y-auto custom-scrollbar space-y-1">
-                      {profiles.map((profile) => {
-                        const selected = profile.id === activeProfile?.id;
-                        return (
-                          <button
-                            key={profile.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedProfile(profile);
-                              setIsProfileMenuOpen(false);
-                            }}
-                            className={cn(
-                              "w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-left text-xs transition-colors",
-                              selected
-                                ? "bg-[var(--accent)] text-[var(--accent-contrast)] font-semibold"
-                                : "text-zinc-300 hover:bg-[rgba(var(--accent-rgb),0.12)]",
+                    {/* Stats row */}
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[12px] text-zinc-200">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Icon icon="solar:box-minimalistic-bold" className="w-4 h-4 text-zinc-400" />
+                        {activeProfile
+                          ? `${activeProfile.game_version} · ${activeProfile.loader}`
+                          : discoveredVersions[0]
+                            ? `${discoveredVersions[0].id} · fabric`
+                            : "Select version"}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Icon icon="solar:layers-bold" className="w-4 h-4 text-zinc-400" />
+                        {activeProfile?.mod_count ?? activeProfile?.mods?.length ?? 0} mods
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Icon icon="solar:clock-circle-bold" className="w-4 h-4 text-zinc-400" />
+                        {formatPlaytime(activeProfile?.playtime_seconds)}
+                      </span>
+                    </div>
+
+                    {/* Launch split button */}
+                    <div ref={profileDropdownRef} className="relative w-full max-w-[440px] flex flex-col gap-2.5">
+                      <div className="vapour-launch-split flex items-stretch overflow-hidden vapour-round-xl">
+                        <button
+                          type="button"
+                          disabled={!activeProfile || profilesLoading}
+                          onClick={() => void handleLaunch()}
+                          className={cn(
+                            "relative flex-1 min-h-[64px] px-5 flex items-center gap-3.5 text-left transition-all duration-150 disabled:opacity-45 disabled:cursor-not-allowed",
+                            isRunning
+                              ? "bg-zinc-900 hover:bg-zinc-800 text-white"
+                              : "vapour-gradient-btn",
+                          )}
+                        >
+                          <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center">
+                            {isBusy ? (
+                              <Icon icon="svg-spinners:ring-resize" className="w-5 h-5" />
+                            ) : isRunning ? (
+                              <Icon icon="solar:stop-circle-bold" className="w-6 h-6" />
+                            ) : (
+                              <Icon icon="solar:play-bold" className="w-5 h-5" />
                             )}
-                          >
-                            <span className="truncate">{profile.name}</span>
+                          </span>
+                          <span className="min-w-0 flex flex-col">
+                            <span className="text-[18px] font-bold leading-tight tracking-wide">
+                              {isBusy
+                                ? "Launching..."
+                                : isRunning
+                                  ? "Stop Game"
+                                  : activeProfile
+                                    ? `Play ${activeProfile.game_version}`
+                                    : "Play"}
+                            </span>
                             <span
                               className={cn(
-                                "ml-2 px-1.5 py-0.5 rounded text-[10px] font-mono flex-shrink-0",
-                                selected
-                                  ? "bg-black/20 text-[var(--accent-contrast)]"
-                                  : "bg-black/40 text-zinc-400",
+                                "text-[11px] font-medium leading-tight truncate",
+                                isRunning ? "text-zinc-400" : "text-black/60",
                               )}
                             >
-                              {profile.game_version}
+                              {activeProfile ? activeProfile.name : "Vapour Performance"}
                             </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
+                          </span>
+                        </button>
 
-            {/* Spacious Hero Content */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-8 my-auto py-2">
-              <div className="lg:col-span-7 flex flex-col items-start gap-5">
-                <div className="flex flex-wrap items-center gap-3.5">
-                  <h2 className="font-smallcaps text-5xl sm:text-6xl font-bold tracking-wider vapour-gradient-text leading-none">
-                    Vapour
-                  </h2>
-                  <span className="px-3 py-1 rounded-full bg-[rgba(var(--accent-rgb),0.12)] border border-[rgba(var(--accent-rgb),0.28)] text-xs font-mono text-zinc-100">
-                    {activeProfile ? `${activeProfile.game_version} ${activeProfile.loader}` : "1.21.4"}
-                  </span>
-                </div>
-
-                {/* Prominent Split Launch Button */}
-                <div className="w-full max-w-[440px] flex flex-col gap-3">
-                  <div className="w-full launch-split flex items-stretch">
-                    <button
-                      type="button"
-                      disabled={!activeProfile || profilesLoading}
-                      onClick={() => void handleLaunch()}
-                      className={cn(
-                        "relative flex-1 h-[60px] px-6 border-2 border-b-4 rounded-l-xl flex items-center justify-center gap-3 transition-all duration-150 disabled:opacity-45 disabled:cursor-not-allowed active:translate-y-[2px] active:border-b-2",
-                        isRunning
-                          ? "bg-zinc-900 hover:bg-zinc-800 border-white/40 border-b-zinc-600 text-white"
-                          : "vapour-gradient-btn",
-                      )}
-                    >
-                      {isBusy ? (
-                        <Icon icon="svg-spinners:ring-resize" className="w-5 h-5" />
-                      ) : isRunning ? (
-                        <Icon icon="solar:stop-circle-bold" className="w-5 h-5" />
-                      ) : (
-                        <Icon icon="solar:play-bold" className="w-5 h-5" />
-                      )}
-                      <span className="font-smallcaps text-2xl tracking-wider whitespace-nowrap leading-none">
-                        {isBusy
-                          ? "Launching..."
-                          : isRunning
-                            ? "Stop Game"
-                            : isVapourSupported
-                              ? "Launch 1.21.4"
-                              : "Launch"}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={!activeProfile}
-                      onClick={() =>
-                        activeProfile
-                          ? navigate(`/profilesv2/${activeProfile.id}`)
-                          : navigate("/profiles")
-                      }
-                      title="Instance settings & mods"
-                      className="w-[60px] h-[60px] border-2 border-b-4 border-l-0 rounded-r-xl flex items-center justify-center bg-[rgba(var(--accent-rgb),0.12)] hover:bg-[rgba(var(--accent-rgb),0.22)] border-[rgba(var(--accent-rgb),0.3)] border-b-[rgba(var(--accent-rgb),0.55)] text-white transition-all active:translate-y-[2px] active:border-b-2 disabled:opacity-45"
-                    >
-                      <Icon icon="solar:tuning-2-bold" className="w-5 h-5" />
-                    </button>
-                  </div>
-
-                  {/* Progress shown only while launching or running */}
-                  {(isBusy || isRunning) && (
-                    <div className="space-y-1">
-                      {isBusy && (
-                        <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
-                          <div
+                        <button
+                          type="button"
+                          disabled={!activeProfile || profilesLoading}
+                          onClick={() => setIsProfileMenuOpen((v) => !v)}
+                          title="Choose profile"
+                          aria-label="Choose profile"
+                          className={cn(
+                            "w-[54px] flex-shrink-0 flex items-center justify-center border-l transition-all duration-150 disabled:opacity-45",
+                            isRunning
+                              ? "bg-zinc-900 hover:bg-zinc-800 border-white/10 text-white"
+                              : "vapour-gradient-btn border-black/20",
+                          )}
+                        >
+                          <Icon
+                            icon="solar:alt-arrow-down-bold"
                             className={cn(
-                              "h-full rounded-full bg-[var(--accent)] transition-all duration-300",
-                              progressPct === 0 && "w-1/3 animate-indeterminate",
+                              "w-4 h-4 transition-transform",
+                              isProfileMenuOpen && "rotate-180",
                             )}
-                            style={progressPct > 0 ? { width: `${progressPct}%` } : undefined}
                           />
+                        </button>
+                      </div>
+
+                      {isProfileMenuOpen && (profiles.length > 0 || discoveredVersions.length > 0) && (
+                        <div className="vapour-glass vapour-round-xl absolute left-0 top-[72px] w-80 p-2 z-50 space-y-2">
+                          {discoveredVersions.length > 0 && (
+                            <div>
+                              <div className="flex items-center justify-between px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                                <span>Vapour Versions ({discoveryOnline ? "CDN" : "Cached"})</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void refreshDiscoveredVersions(true)}
+                                  disabled={discoveryLoading}
+                                  className="text-zinc-400 hover:text-white transition-colors disabled:opacity-40"
+                                  title="Refresh versions from CDN"
+                                >
+                                  <Icon
+                                    icon={discoveryLoading ? "svg-spinners:ring-resize" : "solar:refresh-bold"}
+                                    className="w-3 h-3"
+                                  />
+                                </button>
+                              </div>
+                              <div className="max-h-36 overflow-y-auto custom-scrollbar space-y-1">
+                                {discoveredVersions.map((ver) => {
+                                  const matchedProfile = ver.profileId
+                                    ? profiles.find((p) => p.id === ver.profileId)
+                                    : profiles.find(
+                                      (p) =>
+                                        p.game_version === ver.id &&
+                                        p.loader === "fabric" &&
+                                        Boolean(p.source_standard_profile_id),
+                                    );
+                                  const isSelected = Boolean(matchedProfile && matchedProfile.id === activeProfile?.id);
+                                  const isInstallingThis = installingVersion === ver.id;
+                                  const sizeText = formatSizeMb(ver.size);
+                                  const statusLabel = isInstallingThis
+                                    ? "Installing..."
+                                    : ver.updateAvailable
+                                      ? "Update"
+                                      : ver.installed || ver.cached
+                                        ? "Installed"
+                                        : sizeText ?? "Available";
+
+                                  return (
+                                    <button
+                                      key={ver.id}
+                                      type="button"
+                                      disabled={Boolean(installingVersion)}
+                                      onClick={() => {
+                                        if (matchedProfile && (ver.installed || ver.cached) && !ver.updateAvailable) {
+                                          setSelectedProfile(matchedProfile);
+                                          setIsProfileMenuOpen(false);
+                                        } else {
+                                          void installDiscoveredVersion(ver.id).then((newId) => {
+                                            if (newId) setIsProfileMenuOpen(false);
+                                          });
+                                        }
+                                      }}
+                                      className={cn(
+                                        "w-full flex items-center justify-between px-2.5 py-1.5 text-left text-xs transition-colors vapour-round-lg disabled:opacity-50",
+                                        isSelected
+                                          ? "bg-[var(--accent)] text-[var(--accent-contrast)] font-semibold"
+                                          : "text-zinc-200 hover:bg-white/[0.08]",
+                                      )}
+                                    >
+                                      <span className="truncate font-mono">
+                                        {ver.id} <span className="opacity-70 font-sans">Fabric</span>
+                                      </span>
+                                      <span
+                                        className={cn(
+                                          "ml-2 px-1.5 py-0.5 text-[10px] font-mono flex-shrink-0 vapour-round-sm",
+                                          isSelected
+                                            ? "bg-black/15 text-[var(--accent-contrast)]"
+                                            : ver.installed || ver.cached
+                                              ? "bg-emerald-500/15 text-emerald-300"
+                                              : "bg-white/[0.08] text-zinc-300",
+                                        )}
+                                      >
+                                        {statusLabel}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          {profiles.length > 0 && (
+                            <div className={cn(discoveredVersions.length > 0 && "pt-1.5 border-t border-white/10")}>
+                              <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                                Profiles
+                              </div>
+                              <div className="max-h-40 overflow-y-auto custom-scrollbar space-y-1">
+                                {profiles.map((profile) => {
+                                  const selected = profile.id === activeProfile?.id;
+                                  return (
+                                    <button
+                                      key={profile.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedProfile(profile);
+                                        setIsProfileMenuOpen(false);
+                                      }}
+                                      className={cn(
+                                        "w-full flex items-center justify-between px-2.5 py-2 text-left text-xs transition-colors vapour-round-lg",
+                                        selected
+                                          ? "bg-[var(--accent)] text-[var(--accent-contrast)] font-semibold"
+                                          : "text-zinc-300 hover:bg-white/[0.08]",
+                                      )}
+                                    >
+                                      <span className="truncate">{profile.name}</span>
+                                      <span
+                                        className={cn(
+                                          "ml-2 px-1.5 py-0.5 text-[10px] font-mono flex-shrink-0 vapour-round-sm",
+                                          selected
+                                            ? "bg-black/15 text-[var(--accent-contrast)]"
+                                            : "bg-white/[0.06] text-zinc-400",
+                                        )}
+                                      >
+                                        {profile.game_version}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
-                      {activeStepLabel && (
-                        <p className="text-[11px] text-zinc-300 truncate">
-                          {activeStepLabel}
-                        </p>
+
+                      {/* Progress only while launching/running */}
+                      {(isBusy || isRunning) && (
+                        <div className="space-y-1">
+                          {isBusy && (
+                            <div className="w-full h-1.5 vapour-round-full bg-white/10 overflow-hidden">
+                              <div
+                                className={cn(
+                                  "h-full vapour-round-full bg-[var(--accent)] transition-all duration-300",
+                                  progressPct === 0 && "w-1/3 animate-indeterminate",
+                                )}
+                                style={
+                                  progressPct > 0 ? { width: `${progressPct}%` } : undefined
+                                }
+                              />
+                            </div>
+                          )}
+                          {activeStepLabel && (
+                            <p className="text-[11px] text-zinc-300 truncate">
+                              {activeStepLabel}
+                            </p>
+                          )}
+                        </div>
                       )}
+
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-[11px] text-zinc-400">
+                          Last played {formatLastPlayed(activeProfile?.last_played)}
+                        </p>
+                        <button
+                          type="button"
+                          disabled={!activeProfile}
+                          onClick={() =>
+                            activeProfile
+                              ? navigate(`/profilesv2/${activeProfile.id}`)
+                              : navigate("/profiles")
+                          }
+                          className="text-[11px] font-medium text-zinc-300 hover:text-white transition-colors disabled:opacity-45"
+                        >
+                          Instance settings
+                        </button>
+                      </div>
                     </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Right: Larger 3D PlayerRig */}
-              <div className="lg:col-span-5 flex items-center justify-center relative min-h-[290px]">
-                <img
-                  src="/vapour-logo.png"
-                  alt=""
-                  aria-hidden
-                  className="pointer-events-none absolute w-44 h-44 object-contain opacity-[0.1]"
-                />
-                <div className="relative z-10 flex flex-col items-center gap-2">
-                  <div className="inline-flex items-center gap-2 rounded-full border border-[rgba(var(--accent-rgb),0.28)] bg-black/55 px-3.5 py-1 backdrop-blur-sm">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)] shadow-[0_0_6px_var(--accent)]" />
-                    <span className="max-w-[150px] truncate text-xs font-medium text-white">
-                      {playerName}
-                    </span>
                   </div>
-                  <PlayerRig
-                    playerName={playerName}
-                    outline={PLAY_RIG_OUTLINE}
-                    scale={0.72}
-                  />
                 </div>
               </div>
-            </div>
-          </div>
-        </section>
+            </section>
 
-        <aside
-          className="w-full lg:w-[290px] flex-shrink-0 flex flex-col justify-start"
-          aria-label="Partnered servers"
-        >
-          <div className="vapour-card rounded-2xl p-4 flex flex-col gap-3">
-            <h2 className="px-1.5 text-[15px] font-bold tracking-tight text-white">
-              Partnered servers
-            </h2>
-
-            <div className="flex flex-col gap-2">
-              {PARTNER_SERVERS.map((server) => (
-                <PartnerServerCard
-                  key={server.id}
-                  server={server}
-                  joinDisabled={!activeProfile || profilesLoading || isBusy || isRunning}
-                  onJoin={(address) => void handleQuickPlayLaunch(undefined, address)}
-                />
+            {/* Quick cards row */}
+            <section className="grid grid-cols-1 sm:grid-cols-3 gap-3" aria-label="Quick launch">
+              {quickProfiles.map((profile) => (
+                <button
+                  key={profile.id}
+                  type="button"
+                  disabled={profilesLoading}
+                  onClick={() => handleProfileQuickCard(profile)}
+                  title={
+                    profile.id === activeProfile?.id
+                      ? `Launch ${profile.name}`
+                      : `Select ${profile.name}`
+                  }
+                  className="group vapour-card vapour-round-xl flex items-center gap-3 px-3.5 py-3 text-left disabled:opacity-50"
+                >
+                  <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden vapour-round-lg bg-white/[0.06]">
+                    {activeAccount ? (
+                      <PlayerHead
+                        uuid={activeAccount.id}
+                        username={playerName}
+                        size={40}
+                      />
+                    ) : (
+                      <img
+                        src="/vapour-logo.png"
+                        alt=""
+                        className="h-6 w-6 object-contain"
+                      />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-semibold text-white">
+                      {profile.name}
+                    </span>
+                    <span className="block truncate text-[11px] text-zinc-400">
+                      {formatLastPlayed(profile.last_played)}
+                    </span>
+                  </span>
+                  <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center vapour-round-lg bg-white/[0.08] text-zinc-200 transition-colors group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-contrast)]">
+                    <Icon icon="solar:play-bold" className="w-3.5 h-3.5" />
+                  </span>
+                </button>
               ))}
-            </div>
+
+              {serverFill.map((server) => (
+                <button
+                  key={server.id}
+                  type="button"
+                  disabled={!activeProfile || profilesLoading || isBusy || isRunning}
+                  onClick={() => void handleQuickPlayLaunch(undefined, server.address)}
+                  title={`Join ${server.name}`}
+                  className="group vapour-card vapour-round-xl flex items-center gap-3 px-3.5 py-3 text-left disabled:opacity-50"
+                >
+                  <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center overflow-hidden vapour-round-lg bg-white/[0.06]">
+                    <img
+                      src="/vapour-logo.png"
+                      alt=""
+                      className="h-6 w-6 object-contain"
+                    />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-semibold text-white">
+                      {server.name}
+                    </span>
+                    <span className="block truncate text-[11px] text-zinc-400">
+                      {server.address}
+                    </span>
+                  </span>
+                  <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center vapour-round-lg bg-white/[0.08] text-zinc-200 transition-colors group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-contrast)]">
+                    <Icon icon="solar:play-bold" className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+              ))}
+            </section>
           </div>
-        </aside>
+
+          <DashboardRail
+            onJoinServer={(address) => void handleQuickPlayLaunch(undefined, address)}
+            joinDisabled={!activeProfile || profilesLoading || isBusy || isRunning}
+          />
         </div>
 
-        {/* Bottom: Larger Image-Ready News Section */}
         <DashboardBottom />
       </div>
     </div>

@@ -47,6 +47,9 @@ jobs:
       - name: Install frontend dependencies
         run: yarn install --frozen-lockfile
 
+      - name: Run Cloudflare Worker tests
+        run: node --experimental-strip-types --test cloudflare-worker/test/*.test.ts
+
       - name: Run frontend unit tests
         run: yarn test:ui
 
@@ -57,10 +60,9 @@ jobs:
         working-directory: ./src-tauri
         run: cargo test --workspace
 
-  # --- JOB 2: Build Desktop Installers ---
+  # --- JOB 2: Build Desktop Installers (runs in parallel with test for faster CI) ---
   build:
     if: github.event_name != 'pull_request'
-    needs: test
     strategy:
       fail-fast: false
       matrix:
@@ -97,7 +99,7 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libasound2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libasound2-dev lld
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -124,8 +126,9 @@ jobs:
 
       - name: Build Tauri application
         env:
-          RUSTFLAGS: ${{ matrix.platform == 'ubuntu-22.04' && '-C link-arg=-Wl,--no-as-needed -C link-arg=-layatana-appindicator3 -C link-arg=-Wl,--as-needed' || '' }}
-        run: yarn tauri build --verbose ${{ matrix.target != '' && format('--target {0}', matrix.target) || '' }} ${{ matrix.bundles != '' && format('--bundles {0}', matrix.bundles) || '' }}
+          CARGO_INCREMENTAL: "0"
+          RUSTFLAGS: ${{ matrix.platform == 'ubuntu-22.04' && '-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--no-as-needed -C link-arg=-layatana-appindicator3 -C link-arg=-Wl,--as-needed' || '' }}
+        run: yarn tauri build ${{ matrix.target != '' && format('--target {0}', matrix.target) || '' }} ${{ matrix.bundles != '' && format('--bundles {0}', matrix.bundles) || '' }}
 
       - name: Strip conflicting Wayland libs from AppImage
         if: matrix.platform == 'ubuntu-22.04'
@@ -187,7 +190,7 @@ jobs:
   # --- JOB 3: Publish Automated Test / Tagged GitHub Release ---
   release:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -228,6 +231,18 @@ jobs:
           echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
           echo "title=$TITLE" >> "$GITHUB_OUTPUT"
           echo "make_latest=$MAKE_LATEST" >> "$GITHUB_OUTPUT"
+
+      - name: Generate SHA-256 checksums for release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-files
+          for f in *; do
+            [ -f "$f" ] || continue
+            sha256sum "$f" > "${f}.sha256"
+          done
+          sha256sum *.AppImage *.exe *.dmg 2>/dev/null > checksums.sha256 || true
+          ls -lh
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

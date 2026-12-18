@@ -1,14 +1,18 @@
 use chrono::Utc;
 use noriskclient_launcher_v3_lib::minecraft::downloads::vapour_client_download::{
-    detect_existing_deps_from_profile, is_vapour_supported_profile, should_inject_vapour_client,
-    ExistingVapourDeps, FABRIC_API_CF_PROJECT_ID, FABRIC_API_PROJECT_ID, OWO_LIB_CF_PROJECT_ID,
-    OWO_LIB_PROJECT_ID,
+    detect_existing_deps_from_profile, is_vapour_supported_profile_for,
+    should_inject_vapour_client_for, ExistingVapourDeps, FABRIC_API_CF_PROJECT_ID,
+    FABRIC_API_PROJECT_ID, OWO_LIB_CF_PROJECT_ID, OWO_LIB_PROJECT_ID,
 };
 use noriskclient_launcher_v3_lib::state::profile_state::{
     Mod, ModLoader, ModSource, Profile, ProfileSettings, ProfileState,
 };
 use std::collections::HashSet;
 use uuid::Uuid;
+
+fn supported_versions() -> Vec<String> {
+    vec!["1.21.4".to_string(), "1.21.11".to_string()]
+}
 
 fn test_profile(game_version: &str, loader: ModLoader, is_standard: bool, use_vapour: Option<bool>) -> Profile {
     Profile {
@@ -67,28 +71,34 @@ fn modrinth_mod(project_id: &str, file_name: &str, enabled: bool) -> Mod {
 }
 
 #[test]
-fn injects_only_for_standard_or_explicitly_opted_in_1_21_4_fabric_profiles() {
+fn injects_only_for_standard_or_explicitly_opted_in_discovered_fabric_profiles() {
+    let discovered = supported_versions();
+
     let standard = test_profile("1.21.4", ModLoader::Fabric, true, None);
-    assert!(is_vapour_supported_profile(&standard));
-    assert!(should_inject_vapour_client(&standard));
+    assert!(is_vapour_supported_profile_for(&standard, &discovered));
+    assert!(should_inject_vapour_client_for(&standard, &discovered));
+
+    let dynamic_new_ver = test_profile("1.21.11", ModLoader::Fabric, true, None);
+    assert!(is_vapour_supported_profile_for(&dynamic_new_ver, &discovered));
+    assert!(should_inject_vapour_client_for(&dynamic_new_ver, &discovered));
 
     let modpack_unset = test_profile("1.21.4", ModLoader::Fabric, false, None);
-    assert!(is_vapour_supported_profile(&modpack_unset));
-    assert!(!should_inject_vapour_client(&modpack_unset));
+    assert!(is_vapour_supported_profile_for(&modpack_unset, &discovered));
+    assert!(!should_inject_vapour_client_for(&modpack_unset, &discovered));
 
     let modpack_declined = test_profile("1.21.4", ModLoader::Fabric, false, Some(false));
-    assert!(!should_inject_vapour_client(&modpack_declined));
+    assert!(!should_inject_vapour_client_for(&modpack_declined, &discovered));
 
     let modpack_opted_in = test_profile("1.21.4", ModLoader::Fabric, false, Some(true));
-    assert!(should_inject_vapour_client(&modpack_opted_in));
+    assert!(should_inject_vapour_client_for(&modpack_opted_in, &discovered));
 
     let forge_profile = test_profile("1.21.4", ModLoader::Forge, false, Some(true));
-    assert!(!is_vapour_supported_profile(&forge_profile));
-    assert!(!should_inject_vapour_client(&forge_profile));
+    assert!(!is_vapour_supported_profile_for(&forge_profile, &discovered));
+    assert!(!should_inject_vapour_client_for(&forge_profile, &discovered));
 
     let old_mc = test_profile("1.20.1", ModLoader::Fabric, false, Some(true));
-    assert!(!is_vapour_supported_profile(&old_mc));
-    assert!(!should_inject_vapour_client(&old_mc));
+    assert!(!is_vapour_supported_profile_for(&old_mc, &discovered));
+    assert!(!should_inject_vapour_client_for(&old_mc, &discovered));
 }
 
 #[test]

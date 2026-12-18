@@ -10,6 +10,10 @@ export interface UpdateInfo {
   body?: string;
   /** Download URL for the update (optional) */
   download_url?: string;
+  /** Verified SHA-256 hex digest (from GitHub / CDN) */
+  sha256?: string;
+  /** Resolved update source ("cdn" or "github") */
+  source?: string;
 }
 
 export interface LauncherUpdate extends UpdateInfo {

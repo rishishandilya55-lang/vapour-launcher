@@ -219,38 +219,38 @@ export function ProfileWizardV2Step3({
                         />
                     </button>
                     <div className="grid grid-cols-2 gap-4 flex-1">
-                    <div className="space-y-2">
-                        <label className="block text-base font-minecraft text-white/50">
-                            {t('profiles.wizard.profileName')}
-                        </label>
-                        <SearchStyleInput
-                            value={profileName}
-                            onChange={handleProfileNameChange}
-                            placeholder={t('profiles.wizard.enterProfileName')}
-                            required
-                        />
-                        {profileCharRemoved && (
-                            <p className="text-xs text-red-400 font-minecraft mt-1">
-                                {t('profiles.wizard.forbiddenChars')}
-                            </p>
-                        )}
-                        {profileNameHasForbiddenEnding && (
-                            <p className="text-xs text-red-400 font-minecraft mt-1">
-                                {t('profiles.wizard.forbiddenEnding')}
-                            </p>
-                        )}
-                    </div>
+                        <div className="space-y-2">
+                            <label className="block text-base font-minecraft text-white/50">
+                                {t('profiles.wizard.profileName')}
+                            </label>
+                            <SearchStyleInput
+                                value={profileName}
+                                onChange={handleProfileNameChange}
+                                placeholder={t('profiles.wizard.enterProfileName')}
+                                required
+                            />
+                            {profileCharRemoved && (
+                                <p className="text-xs text-red-400 font-minecraft mt-1">
+                                    {t('profiles.wizard.forbiddenChars')}
+                                </p>
+                            )}
+                            {profileNameHasForbiddenEnding && (
+                                <p className="text-xs text-red-400 font-minecraft mt-1">
+                                    {t('profiles.wizard.forbiddenEnding')}
+                                </p>
+                            )}
+                        </div>
 
-                    <div className="space-y-2">
-                        <label className="block text-base font-minecraft text-white/50">
-                            {t('profiles.wizard.groupOptional')}
-                        </label>
-                        <SearchStyleInput
-                            value={profileGroup}
-                            onChange={(e) => setProfileGroup(e.target.value)}
-                            placeholder={t('profiles.wizard.enterGroupName')}
-                        />
-                    </div>
+                        <div className="space-y-2">
+                            <label className="block text-base font-minecraft text-white/50">
+                                {t('profiles.wizard.groupOptional')}
+                            </label>
+                            <SearchStyleInput
+                                value={profileGroup}
+                                onChange={(e) => setProfileGroup(e.target.value)}
+                                placeholder={t('profiles.wizard.enterGroupName')}
+                            />
+                        </div>
                     </div>
                 </div>
 
@@ -291,10 +291,10 @@ export function ProfileWizardV2Step3({
                     />
                 </div>
 
-                {/* Vapour Client integration (1.21.4 Fabric only) */}
+                {/* Vapour Client integration */}
                 <div className="space-y-2">
                     <Checkbox
-                        label="Include Vapour Client (1.21.4 Fabric)"
+                        label={`Include Vapour Client (${selectedMinecraftVersion || "Fabric"} Fabric)`}
                         checked={supportsVapour ? useVapourClient : false}
                         onChange={(event) => setUseVapourClient(event.target.checked)}
                         size="lg"
@@ -302,8 +302,8 @@ export function ProfileWizardV2Step3({
                     />
                     <p className="text-sm text-white/50 font-minecraft">
                         {supportsVapour
-                            ? "Injects vapour-1.21.4.jar and required dependencies. Uncheck for plain Fabric."
-                            : "Vapour Client currently only supports Minecraft 1.21.4 (Fabric)."}
+                            ? `Injects vapour-${selectedMinecraftVersion}.jar and required dependencies. Uncheck for plain Fabric.`
+                            : "Select a discovered Vapour Fabric version to enable Vapour Client injection."}
                     </p>
                 </div>
             </div>

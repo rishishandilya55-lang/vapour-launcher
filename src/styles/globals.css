@@ -245,7 +245,7 @@
         background-size: cover;
         background-position: center;
         background-attachment: fixed;
-        font-family: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-family: var(--font-minecraft), ui-sans-serif, system-ui, sans-serif;
         letter-spacing: 0.01em;
     }
 
@@ -281,7 +281,7 @@
 }
 
 .font-smallcaps {
-    font-family: var(--font-smallcaps), monospace;
+    font-family: var(--font-minecraft), monospace;
     letter-spacing: 0.05em;
 }
 
@@ -897,4 +897,33 @@ html.no-backdrop-blur .glass-scrim {
 .vapour-gradient-btn:hover {
   background: linear-gradient(180deg, var(--accent-light) 0%, var(--accent-hover) 100%);
   box-shadow: 0 18px 36px -10px var(--accent-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+/* Modern dashboard helpers (larger radii that override the themed radius) */
+.vapour-round-sm { border-radius: 6px !important; }
+.vapour-round-lg { border-radius: 10px !important; }
+.vapour-round-xl { border-radius: 16px !important; }
+.vapour-round-2xl { border-radius: 22px !important; }
+.vapour-round-full { border-radius: 9999px !important; }
+
+.vapour-hero {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0E0F13;
+  box-shadow: 0 30px 70px -34px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.vapour-card {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: none;
+}
+
+.vapour-card:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: none;
+}
+
+.vapour-launch-split {
+  box-shadow: 0 18px 40px -18px var(--accent-shadow);
 }

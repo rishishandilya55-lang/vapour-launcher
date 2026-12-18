@@ -153,8 +153,8 @@ export function GeneralSettingsTab({ profile, editedProfile, updateProfile, onRe
 
       {!locked && isVapourSupportedTarget(profile.game_version, profile.loader) && (
         <Section
-          title="Include Vapour Client (1.21.4 Fabric)"
-          description="Adds vapour-1.21.4.jar while preserving modpack-pinned dependencies. Disable to run mods untouched."
+          title={`Include Vapour Client (${profile.game_version} Fabric)`}
+          description={`Adds vapour-${profile.game_version}.jar while preserving modpack-pinned dependencies. Disable to run mods untouched.`}
           aside={
             <ToggleSwitch
               checked={editedProfile.use_vapour_client === true}

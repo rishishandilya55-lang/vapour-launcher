@@ -2913,12 +2913,33 @@ impl ProfileManager {
         }
 
         // Get all user profiles and create lookup maps
-        let user_profiles = self.list_profiles().await?;
-        let mut existing_copies_by_source_id: std::collections::HashMap<Uuid, Uuid> = std::collections::HashMap::new();
-        
+        let mut user_profiles = self.list_profiles().await?;
+        let mut existing_copies_by_source_id: std::collections::HashMap<Uuid, Uuid> =
+            std::collections::HashMap::new();
+
         for profile in &user_profiles {
             if let Some(source_id) = profile.source_standard_profile_id {
                 existing_copies_by_source_id.insert(source_id, profile.id);
+            }
+        }
+
+        // Relink pre-existing standard copies whose deterministic UUID changed (e.g. legacy 1.21.4 ID -> UUIDv5).
+        for standard_profile in &standard_profiles {
+            if existing_copies_by_source_id.contains_key(&standard_profile.id) {
+                continue;
+            }
+            if let Some(legacy_copy) = user_profiles.iter_mut().find(|p| {
+                p.source_standard_profile_id.is_some()
+                    && p.loader == standard_profile.loader
+                    && p.game_version == standard_profile.game_version
+                    && p.path == standard_profile.path
+            }) {
+                let copy_id = legacy_copy.id;
+                legacy_copy.source_standard_profile_id = Some(standard_profile.id);
+                let updated_copy = legacy_copy.clone();
+                if self.update_profile(copy_id, updated_copy).await.is_ok() {
+                    existing_copies_by_source_id.insert(standard_profile.id, copy_id);
+                }
             }
         }
 

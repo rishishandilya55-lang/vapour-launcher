@@ -138,10 +138,10 @@ export function ImportPackConfirmModal() {
             {supportsVapour && (
               <div className="space-y-1">
                 <Checkbox
-                  label="Include Vapour Client (1.21.4 Fabric)"
+                  label={`Include Vapour Client (${preview.gameVersion} Fabric)`}
                   checked={useVapourClient}
                   onChange={(event) => setUseVapourClient(event.target.checked)}
-                  description="Adds vapour-1.21.4.jar while preserving modpack dependencies. Leave unchecked to run the modpack untouched."
+                  description={`Adds vapour-${preview.gameVersion}.jar while preserving modpack dependencies. Leave unchecked to run the modpack untouched.`}
                   size="lg"
                 />
               </div>

@@ -7,19 +7,7 @@ import { NEWS_PAGE_SIZE, useNewsStore } from "../../store/useNewsStore";
 import { newsLocale } from "../../types/launcherNews";
 import { useThemeStore } from "../../store/useThemeStore";
 
-interface NewsBannerSlot {
-  id: string;
-  /** Place images in `public/news/` and set e.g. `"/news/banner-1.png"`. */
-  image?: string;
-  alt?: string;
-  url?: string;
-}
-
-const LOCAL_NEWS_BANNERS: NewsBannerSlot[] = [
-  { id: "news-slot-1" },
-  { id: "news-slot-2" },
-  { id: "news-slot-3" },
-];
+const FALLBACK_BANNER = "/images/news-bg.png";
 
 export function DashboardBottom() {
   const { items, setFirstPage } = useNewsStore();
@@ -36,78 +24,71 @@ export function DashboardBottom() {
     void openExternalUrl(url).catch(() => undefined);
   };
 
-  const hasRemoteNews = items.length > 0;
+  const featured = items[0];
+  const title = featured
+    ? featured.title[locale] || featured.title.en || VAPOUR_BRAND.productName
+    : "Welcome to Vapour Launcher";
+  const subtitle = featured
+    ? "Open the post on vapourclient.bond"
+    : "Your profiles, mods and partner servers in one place.";
+  const image = featured?.thumbnailUrl || FALLBACK_BANNER;
+  const url = featured
+    ? featured.url?.[locale] || featured.url?.en || VAPOUR_BRAND.newsUrl
+    : VAPOUR_BRAND.newsUrl;
 
   return (
-    <section className="flex flex-col gap-3 flex-shrink-0" aria-label="Latest News">
+    <section className="flex flex-col gap-3 flex-shrink-0" aria-label="What's new">
       <div className="flex items-center justify-between px-0.5">
-        <h2 className="font-smallcaps text-xs tracking-[0.18em] text-zinc-200">
-          Latest News
+        <h2 className="text-[15px] font-semibold tracking-tight text-white">
+          What&apos;s new
         </h2>
         <button
           type="button"
           onClick={() => openLink(VAPOUR_BRAND.newsUrl)}
-          className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-[var(--accent-light)] transition-colors"
+          className="text-[12px] font-medium text-zinc-400 hover:text-white transition-colors"
         >
-          <span>vapourclient.bond</span>
-          <Icon icon="solar:arrow-right-up-linear" className="w-3 h-3" />
+          All news
         </button>
       </div>
 
-      {hasRemoteNews ? (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {items.slice(0, 3).map((item) => {
-            const title = item.title[locale] || item.title.en || "";
-            const postUrl = item.url?.[locale] || item.url?.en || VAPOUR_BRAND.newsUrl;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => openLink(postUrl)}
-                className="group vapour-card relative h-44 sm:h-48 w-full rounded-2xl overflow-hidden text-left"
-              >
-                {item.thumbnailUrl && (
-                  <img
-                    src={item.thumbnailUrl}
-                    alt={title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                )}
-                {title && (
-                  <div className="absolute inset-x-0 bottom-0 p-3.5 bg-gradient-to-t from-black/85 via-black/40 to-transparent flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white truncate">
-                      {title}
-                    </span>
-                    <Icon
-                      icon="solar:arrow-right-up-linear"
-                      className="w-3.5 h-3.5 text-zinc-300 group-hover:text-[var(--accent-light)] flex-shrink-0 transition-colors"
-                    />
-                  </div>
-                )}
-              </button>
-            );
-          })}
+      <button
+        type="button"
+        onClick={() => openLink(url)}
+        className="group vapour-card vapour-round-2xl relative h-[190px] sm:h-[210px] w-full overflow-hidden text-left"
+      >
+        <img
+          src={image}
+          alt=""
+          aria-hidden
+          className="absolute inset-0 h-full w-full object-cover opacity-80 transition-transform duration-500 group-hover:scale-[1.03]"
+        />
+        <div
+          aria-hidden
+          className="absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(90deg, rgba(7,8,11,0.92) 0%, rgba(7,8,11,0.62) 48%, rgba(7,8,11,0.12) 100%)",
+          }}
+        />
+
+        <div className="relative z-10 flex h-full flex-col justify-end gap-2 p-5 sm:p-6">
+          <span className="inline-flex w-fit items-center vapour-round-full bg-white/[0.14] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-100 backdrop-blur-sm">
+            launcher
+          </span>
+          <h3 className="max-w-[620px] font-smallcaps text-2xl sm:text-3xl font-bold uppercase leading-tight tracking-wide text-white line-clamp-2">
+            {title}
+          </h3>
+          <div className="flex items-end justify-between gap-4">
+            <p className="max-w-[560px] text-[12px] text-zinc-300 line-clamp-1">
+              {subtitle}
+            </p>
+            <Icon
+              icon="solar:arrow-right-up-linear"
+              className="h-4 w-4 flex-shrink-0 text-zinc-300 transition-colors group-hover:text-white"
+            />
+          </div>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {LOCAL_NEWS_BANNERS.map((slot) => (
-            <button
-              key={slot.id}
-              type="button"
-              onClick={() => openLink(slot.url)}
-              className="group vapour-card relative h-44 sm:h-48 w-full rounded-2xl overflow-hidden text-left"
-            >
-              {slot.image && (
-                <img
-                  src={slot.image}
-                  alt={slot.alt || ""}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-              )}
-            </button>
-          ))}
-        </div>
-      )}
+      </button>
     </section>
   );
 }

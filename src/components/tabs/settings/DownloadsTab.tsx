@@ -178,7 +178,7 @@ export function DownloadsTab() {
       >
         <SettingRow
           label="Check for launcher updates"
-          description="Check cdn.vapourclient.bond/launcher-version.json on start and in the background."
+          description="Compares GitHub Release SHA-256 digests with cdn.vapourclient.bond on start and in the background."
           searchKeywords={kw("update", "updates", "auto", "cdn")}
           disabled={saving}
         >
@@ -230,6 +230,12 @@ export function DownloadsTab() {
               <div className="font-medium text-white">
                 Current version: v{appVersion}
               </div>
+              {availableUpdate?.sha256 && (
+                <div className="font-mono text-[11px] text-white/50">
+                  {availableUpdate.source === "cdn" ? "CDN" : "GitHub"} SHA-256:{" "}
+                  {availableUpdate.sha256.slice(0, 12)}…
+                </div>
+              )}
               {updateStatusMsg && (
                 <div className="text-white/60">{updateStatusMsg}</div>
               )}

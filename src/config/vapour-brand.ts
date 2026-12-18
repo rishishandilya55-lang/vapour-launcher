@@ -6,7 +6,6 @@
 export const VAPOUR_BRAND = {
   productName: "Vapour Launcher",
   brandName: "Vapour",
-  supportedGameVersion: "1.21.4",
   supportedLoader: "fabric",
   siteUrl: "https://vapourclient.bond",
   storeUrl: "https://vapourclient.bond",

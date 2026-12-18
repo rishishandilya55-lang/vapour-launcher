@@ -6,6 +6,7 @@ import type { AdventCalendarDay } from '../types/advent';
 import type { UserNotification } from '../types/notification';
 import type { LauncherTheme } from '../types/launcherTheme';
 import { useProfileStore } from '../store/profile-store';
+import { useVapourVersionsStore } from '../store/vapour-versions-store';
 import { getBlockedModsConfig, getPackRolloutConfig, getPackFallbackConfig } from './feature-flags-service';
 import { refreshPermissions } from './permission-service';
 import { logInfo, logError } from '../utils/logging-utils';
@@ -49,6 +50,10 @@ const refetchProfilesKeepingSelection = async (): Promise<void> => {
  */
 export const refreshNrcDataOnMount = async (): Promise<void> => {
   useProfileStore.setState({ loading: true, error: null });
+  const vapourStore = useVapourVersionsStore.getState();
+  vapourStore.subscribeToUpdates();
+  void vapourStore.loadCached();
+  void vapourStore.refreshFromWorker(true);
 
   try {
     const [, standardVersions] = await Promise.allSettled([

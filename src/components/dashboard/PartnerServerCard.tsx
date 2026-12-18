@@ -71,8 +71,13 @@ export function PartnerServerCard({
 
   if (compact) {
     return (
-      <div className="group flex items-center gap-3 rounded-lg border border-white/[0.08] bg-white/[0.025] px-2.5 py-2 transition-colors hover:border-[rgba(var(--accent-rgb),0.45)] hover:bg-[rgba(var(--accent-rgb),0.08)]">
-        <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-black/40">
+      <div className="group flex items-center gap-2.5 vapour-round-xl px-1.5 py-1.5 transition-colors hover:bg-white/[0.04]">
+        <button
+          type="button"
+          onClick={() => void handleCopyIp()}
+          title={`Copy ${server.address}`}
+          className="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden vapour-round-lg bg-white/[0.06]"
+        >
           {info?.favicon_base64 ? (
             <img
               src={`data:image/png;base64,${info.favicon_base64}`}
@@ -87,19 +92,17 @@ export function PartnerServerCard({
               className="h-5 w-5 object-contain"
             />
           )}
-        </div>
+        </button>
 
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-medium text-zinc-100">{server.name}</p>
-          <p className="truncate text-[11px] text-zinc-400">
-            {info?.description ? stripColors(info.description) : server.address}
-          </p>
+          <p className="truncate text-[13px] font-semibold leading-tight text-white">{server.name}</p>
+          <p className="truncate text-[11px] leading-tight text-zinc-500">{server.address}</p>
         </div>
 
-        <div className="flex flex-shrink-0 items-center gap-1.5">
+        <div className="flex flex-shrink-0 items-center gap-1.5 pr-1">
           <span
             className={cn(
-              "h-1.5 w-1.5 rounded-full",
+              "h-2 w-2 rounded-full",
               isOnline
                 ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]"
                 : isOffline
@@ -107,7 +110,7 @@ export function PartnerServerCard({
                   : "bg-amber-400 animate-pulse",
             )}
           />
-          <span className="w-12 text-right font-mono text-[11px] text-zinc-200">
+          <span className="min-w-[28px] text-right font-mono text-[12px] text-zinc-100">
             {online === null ? "—" : online.toLocaleString()}
           </span>
         </div>

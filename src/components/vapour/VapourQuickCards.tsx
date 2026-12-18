@@ -254,8 +254,8 @@ export function VapourQuickCards({
                   <span>Mods & Stack</span>
                 </div>
                 <p className="mt-1 text-xs text-zinc-400">
-                  {isVapourSupported
-                    ? `1.21.4 core + ${extraModCount} profile ${extraModCount === 1 ? "mod" : "mods"}`
+                  {isVapourSupported && activeProfile
+                    ? `${activeProfile.game_version} core + ${extraModCount} profile ${extraModCount === 1 ? "mod" : "mods"}`
                     : activeProfile
                       ? `${activeProfile.game_version} (${activeProfile.loader}) • ${extraModCount} ${extraModCount === 1 ? "mod" : "mods"}`
                       : "Select a profile"}
@@ -273,8 +273,8 @@ export function VapourQuickCards({
             </div>
 
             <div className="flex flex-wrap gap-1.5">
-              {isVapourSupported ? (
-                ["vapour-1.21.4.jar", "fabric-api", "owo-lib"].map((pkg) => (
+              {isVapourSupported && activeProfile ? (
+                [`vapour-${activeProfile.game_version}.jar`, "fabric-api", "owo-lib"].map((pkg) => (
                   <span
                     key={pkg}
                     className="px-2.5 py-1 rounded-md bg-white/[0.05] border border-white/10 text-[11px] font-mono text-zinc-200"
@@ -284,7 +284,7 @@ export function VapourQuickCards({
                 ))
               ) : (
                 <span className="px-2.5 py-1 rounded-md bg-white/[0.05] border border-white/15 text-[11px] text-zinc-300">
-                  1.21.4 Fabric only • More versions coming soon
+                  Select a discovered Vapour Fabric version
                 </span>
               )}
             </div>
@@ -314,9 +314,9 @@ export function VapourQuickCards({
                 onClick={() => void onSyncMods()}
                 disabled={!activeProfile || !isVapourSupported || syncingMods}
                 title={
-                  isVapourSupported
-                    ? "Verify & sync 1.21.4 client JAR + dependencies"
-                    : "Vapour Client currently only supports 1.21.4 Fabric"
+                  isVapourSupported && activeProfile
+                    ? `Verify & sync ${activeProfile.game_version} client JAR + dependencies`
+                    : "Select a discovered Vapour Fabric profile"
                 }
                 className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg bg-white text-[#090A0D] hover:bg-zinc-200 border border-white text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               >
@@ -418,7 +418,7 @@ export function VapourQuickCards({
           {/* Profile summary footer */}
           <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between text-xs">
             <span className="text-zinc-400 truncate">
-              {activeProfile ? `${activeProfile.name}` : "Vapour Client 1.21.4"}
+              {activeProfile ? `${activeProfile.name}` : "Vapour Client"}
             </span>
             <button
               type="button"

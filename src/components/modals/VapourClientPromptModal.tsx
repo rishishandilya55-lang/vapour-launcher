@@ -5,6 +5,7 @@ import { Button } from "../ui/buttons/Button";
 
 interface VapourClientPromptModalProps {
   subjectName: string;
+  gameVersion?: string | null;
   isModpack?: boolean;
   onIncludeVapour: () => void;
   onWithoutVapour: () => void;
@@ -13,19 +14,22 @@ interface VapourClientPromptModalProps {
 
 export function VapourClientPromptModal({
   subjectName,
+  gameVersion,
   isModpack = true,
   onIncludeVapour,
   onWithoutVapour,
   onCancel,
 }: VapourClientPromptModalProps) {
   const kindLabel = isModpack ? "modpack" : "profile";
+  const mcLabel = gameVersion?.trim() || "Fabric";
+  const jarName = gameVersion?.trim() ? `vapour-${gameVersion.trim()}.jar` : "vapour-<version>.jar";
 
   return (
     <Modal
       title="Include Vapour Client?"
       titleSubtitle={
         <span className="text-xs font-mono text-white/60">
-          {subjectName} • 1.21.4 Fabric
+          {subjectName} • {mcLabel} Fabric
         </span>
       }
       onClose={onCancel ?? onWithoutVapour}
@@ -49,7 +53,7 @@ export function VapourClientPromptModal({
       <div className="p-6 space-y-4 text-sm text-white/80 leading-relaxed">
         <p>
           <span className="font-semibold text-white">{subjectName}</span> runs Minecraft{" "}
-          <span className="font-mono text-white">1.21.4 (Fabric)</span>, which is supported by{" "}
+          <span className="font-mono text-white">{mcLabel} (Fabric)</span>, which is supported by{" "}
           <span className="font-semibold text-white">Vapour Client</span>.
         </p>
         <p className="text-white/65">
@@ -57,7 +61,7 @@ export function VapourClientPromptModal({
           {kindLabel} mods untouched?
         </p>
         <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-white/60 space-y-1">
-          <p>• Choosing <span className="text-white/90">Yes</span> adds <span className="font-mono">vapour-1.21.4.jar</span> and keeps any pinned dependencies supplied by the {kindLabel}.</p>
+          <p>• Choosing <span className="text-white/90">Yes</span> adds <span className="font-mono">{jarName}</span> and keeps any pinned dependencies supplied by the {kindLabel}.</p>
           <p>• You can change this setting anytime in Profile Settings.</p>
         </div>
       </div>
@@ -71,6 +75,7 @@ export function askVapourClientInclusion(
   options: {
     modalId: string;
     subjectName: string;
+    gameVersion?: string | null;
     isModpack?: boolean;
     allowCancel?: boolean;
   },
@@ -88,6 +93,7 @@ export function askVapourClientInclusion(
       options.modalId,
       <VapourClientPromptModal
         subjectName={options.subjectName}
+        gameVersion={options.gameVersion}
         isModpack={options.isModpack}
         onIncludeVapour={() => finish(true)}
         onWithoutVapour={() => finish(false)}

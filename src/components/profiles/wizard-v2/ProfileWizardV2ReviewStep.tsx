@@ -203,10 +203,10 @@ export function ProfileWizardV2ReviewStep({
 
             {supportsVapour && (
               <Checkbox
-                label="Include Vapour Client (1.21.4 Fabric)"
+                label={`Include Vapour Client (${preview?.gameVersion ?? "Fabric"} Fabric)`}
                 checked={useVapourClient}
                 onChange={(event) => setUseVapourClient(event.target.checked)}
-                description="Adds vapour-1.21.4.jar while preserving modpack dependencies. Leave unchecked to run the instance untouched."
+                description={`Adds vapour-${preview?.gameVersion ?? "client"}.jar while preserving modpack dependencies. Leave unchecked to run the instance untouched.`}
                 size="lg"
               />
             )}

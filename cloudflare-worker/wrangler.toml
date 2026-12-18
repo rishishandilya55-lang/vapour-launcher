@@ -1,0 +1,22 @@
+name = "vapour-version-discovery"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+workers_dev = true
+
+[vars]
+CDN_BASE_URL = "https://cdn.vapourclient.bond"
+R2_PREFIX = "launcher/versions/"
+CACHE_TTL_SECONDS = "30"
+RATE_LIMIT_MAX_REQUESTS = "60"
+RATE_LIMIT_WINDOW_MS = "60000"
+
+# Bind your Cloudflare R2 bucket here before deploying with `wrangler deploy`.
+# Do not commit real account IDs or secret tokens.
+[[r2_buckets]]
+binding = "VAPOUR_R2"
+bucket_name = "REPLACE_WITH_YOUR_R2_BUCKET_NAME"
+
+# Example custom-domain route (uncomment after binding your zone in Cloudflare):
+# routes = [
+#   { pattern = "cdn.vapourclient.bond/api/versions", custom_domain = false }
+# ]

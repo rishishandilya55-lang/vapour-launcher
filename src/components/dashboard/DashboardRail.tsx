@@ -3,9 +3,16 @@ import { toast } from "react-hot-toast";
 import { openExternalUrl } from "../../services/tauri-service";
 import { PARTNER_SERVERS, VAPOUR_BRAND } from "../../config/vapour-brand";
 import { PartnerServerCard } from "./PartnerServerCard";
+import { cn } from "../../lib/utils";
+
+interface DashboardRailProps {
+  className?: string;
+  onJoinServer?: (address: string) => void;
+  joinDisabled?: boolean;
+}
 
 /** Right column of the dashboard: community links and partner servers. */
-export function DashboardRail({ className }: { className?: string }) {
+export function DashboardRail({ className }: DashboardRailProps) {
   const open = async (url: string) => {
     try {
       await openExternalUrl(url);
@@ -16,59 +23,71 @@ export function DashboardRail({ className }: { className?: string }) {
   };
 
   return (
-    <aside className={className} aria-label="Community and partners">
-      <div className="flex flex-col gap-3">
-        {/* Discord */}
+    <aside className={cn("flex flex-col gap-5", className)} aria-label="Community and partners">
+      {/* Community links */}
+      <div className="flex flex-col gap-1.5">
         <button
           type="button"
           onClick={() => void open(VAPOUR_BRAND.discordUrl)}
-          className="group relative flex items-center gap-3 overflow-hidden rounded-xl border border-[#FFFFFF]/25 bg-gradient-to-br from-[#FFFFFF]/20 via-[#FFFFFF]/[0.07] to-transparent px-3.5 py-3 text-left transition-colors hover:border-[#FFFFFF]/60"
+          className="group vapour-card vapour-round-xl flex items-center gap-3 px-3.5 py-3 text-left"
         >
-          <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-[#FFFFFF]/20 text-[#E4E4E7]">
-            <Icon icon="simple-icons:discord" className="h-5 w-5" />
+          <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center vapour-round-lg bg-white/[0.07] text-zinc-100">
+            <Icon icon="simple-icons:discord" className="h-[18px] w-[18px]" />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-[13px] font-semibold text-white">Discord</span>
-            <span className="block truncate text-[11px] text-zinc-400">Join the community</span>
+            <span className="block truncate text-[11px] text-zinc-500">
+              Join the community
+            </span>
           </span>
           <Icon
             icon="solar:arrow-right-up-linear"
-            className="h-4 w-4 flex-shrink-0 text-zinc-500 transition-colors group-hover:text-[#E4E4E7]"
+            className="h-4 w-4 flex-shrink-0 text-zinc-600 transition-colors group-hover:text-zinc-200"
           />
         </button>
 
-        {/* Webstore */}
         <button
           type="button"
           onClick={() => void open(VAPOUR_BRAND.storeUrl)}
-          className="group flex items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.025] px-3.5 py-3 text-left transition-colors hover:border-[#FFFFFF]/40 hover:bg-[#FFFFFF]/[0.06]"
+          className="group vapour-card vapour-round-xl flex items-center gap-3 px-3.5 py-3 text-left"
         >
-          <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-white/[0.06] text-zinc-200">
-            <Icon icon="solar:shop-2-bold" className="h-5 w-5" />
+          <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center vapour-round-lg bg-white/[0.07] text-zinc-100">
+            <Icon icon="solar:shop-2-bold" className="h-[18px] w-[18px]" />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-[13px] font-semibold text-white">Vapour Webstore</span>
-            <span className="block truncate text-[11px] text-zinc-500">Capes and cosmetics</span>
+            <span className="block truncate text-[11px] text-zinc-500">
+              Capes and cosmetics
+            </span>
           </span>
           <Icon
             icon="solar:arrow-right-up-linear"
-            className="h-4 w-4 flex-shrink-0 text-zinc-600 transition-colors group-hover:text-[#E4E4E7]"
+            className="h-4 w-4 flex-shrink-0 text-zinc-600 transition-colors group-hover:text-zinc-200"
           />
         </button>
       </div>
 
       {/* Partner servers */}
-      <div className="mt-4 flex items-center px-0.5">
-        <h2 className="font-smallcaps text-[11px] tracking-[0.16em] text-zinc-400">
-          Partnered Servers
-        </h2>
-      </div>
+      <section>
+        <div className="mb-2.5 flex items-center justify-between px-0.5">
+          <h2 className="text-[15px] font-semibold tracking-tight text-white">
+            Partner servers
+          </h2>
+          <button
+            type="button"
+            onClick={() => void open(VAPOUR_BRAND.siteUrl)}
+            className="text-[12px] font-medium text-zinc-400 hover:text-white transition-colors"
+          >
+            View all
+          </button>
+        </div>
 
-      <div className="mt-2 flex flex-col gap-1.5">
-        {PARTNER_SERVERS.slice(0, 5).map((server) => (
-          <PartnerServerCard key={server.id} server={server} compact />
-        ))}
-      </div>
+        <div className="flex flex-col gap-1">
+          {PARTNER_SERVERS.map((server) => (
+            <PartnerServerCard key={server.id} server={server} compact />
+          ))}
+        </div>
+      </section>
     </aside>
   );
 }

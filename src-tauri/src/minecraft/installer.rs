@@ -611,24 +611,35 @@ pub async fn install_minecraft_version(
     let _ = pack_config_request;
     let loaded_norisk_config: Option<NoriskModpacksConfig> = None;
 
-    // --- Step: Ensure Vapour Client JAR & missing 1.21.4 Fabric dependencies are synced to mods/ ---
+    // --- Step: Ensure Vapour Client JAR & matching Fabric dependencies are synced to mods/ ---
     // Standard Vapour profiles always inject; user profiles & modpacks only inject when opted in (`use_vapour_client == Some(true)`).
     let inject_vapour = crate::minecraft::downloads::vapour_client_download::should_inject_vapour_client(profile)
         && VapourClientDownloadService::is_vapour_target(version_id, modloader_enum.as_str());
     let prepared_vapour_mods = if inject_vapour {
         let existing_deps = VapourClientDownloadService::detect_existing_deps(profile, &game_directory).await;
+        let trusted_entry = crate::minecraft::downloads::vapour_client_download::get_memory_discovered_versions()
+            .into_iter()
+            .find(|v| v.id == version_id)
+            .or_else(|| {
+                VapourClientDownloadService::load_discovered_cache_sync()
+                    .versions
+                    .into_iter()
+                    .find(|v| v.id == version_id)
+            });
         Some(
             timed_step(
                 &state,
                 &summary,
                 EventType::DownloadingMods,
                 profile.id,
-                "vapour client & 1.21.4 deps",
+                "vapour client & dependencies",
                 || async {
-                    VapourClientDownloadService::prepare_for_instance_with_deps(
+                    VapourClientDownloadService::prepare_for_instance_for_version(
                         &game_directory,
+                        version_id,
                         Some(profile.id),
                         existing_deps,
+                        trusted_entry.as_ref(),
                     )
                     .await
                 },

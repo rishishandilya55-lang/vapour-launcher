@@ -1,30 +1,42 @@
 use crate::config::{ProjectDirsExt, LAUNCHER_DIRECTORY};
 use crate::error::Result;
 use crate::integrations::norisk_versions::NoriskVersionsConfig;
+use crate::minecraft::downloads::vapour_client_download::{
+    compare_mc_versions_desc, is_valid_mc_version_id, set_memory_discovered_versions,
+    DiscoveredVapourVersion, VapourClientDownloadService, VapourVersionDiscoveryState,
+};
 use crate::state::post_init::PostInitializationHandler;
 use crate::state::profile_state::{ModLoader, NoriskInformation, Profile, ProfileSettings, ProfileState};
 use crate::state::state_manager::State;
 use async_trait::async_trait;
 use chrono::Utc;
-use log::{error, info, trace};
-use std::collections::HashSet;
+use log::{error, info, trace, warn};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use tauri::Emitter;
 use tokio::fs;
 use tokio::sync::Mutex;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
-// Fixed deterministic ID for the built-in Vapour Client 1.21.4 (Fabric) standard profile.
-const VAPOUR_STANDARD_PROFILE_ID: &str = "01950000-7661-706f-7572-313231340001";
+// Fixed UUIDv5 namespace used to derive deterministic standard profile IDs per Minecraft version.
+const VAPOUR_PROFILE_NAMESPACE: Uuid = Uuid::from_u128(0x01950000_7661_706f_7572_000000000001);
 
-pub fn default_vapour_versions_config() -> NoriskVersionsConfig {
-    let profile_id = Uuid::parse_str(VAPOUR_STANDARD_PROFILE_ID).expect("valid fixed vapour UUID");
-    let vapour_profile = Profile {
+pub fn standard_profile_id_for_mc_version(mc_version: &str) -> Uuid {
+    Uuid::new_v5(
+        &VAPOUR_PROFILE_NAMESPACE,
+        format!("vapour-client:{mc_version}:fabric").as_bytes(),
+    )
+}
+
+pub fn standard_profile_for_version(mc_version: &str) -> Profile {
+    let profile_id = standard_profile_id_for_mc_version(mc_version);
+    Profile {
         id: profile_id,
-        name: "Vapour Client 1.21.4".to_string(),
-        path: "vapour-1.21.4".to_string(),
-        game_version: "1.21.4".to_string(),
+        name: format!("Vapour Client {mc_version}"),
+        path: format!("vapour-{mc_version}"),
+        game_version: mc_version.to_string(),
         loader: ModLoader::Fabric,
         loader_version: None,
         created: Utc::now(),
@@ -38,10 +50,9 @@ pub fn default_vapour_versions_config() -> NoriskVersionsConfig {
         group: Some("Vapour Client".to_string()),
         use_shared_minecraft_folder: false,
         is_standard_version: true,
-        description: Some(
-            "Official Vapour Client 1.21.4 (Fabric) profile with R2 auto-updates and Modrinth dependencies."
-                .to_string(),
-        ),
+        description: Some(format!(
+            "Official Vapour Client {mc_version} (Fabric) profile with dynamic R2 CDN sync and Modrinth dependencies."
+        )),
         banner: None,
         background: None,
         norisk_information: Some(NoriskInformation {
@@ -55,10 +66,41 @@ pub fn default_vapour_versions_config() -> NoriskVersionsConfig {
         sync_pack_ids: Vec::new(),
         use_vapour_client: Some(true),
         extra: serde_json::Map::new(),
-    };
+    }
+}
 
+pub fn config_from_discovered_versions(
+    versions: &[DiscoveredVapourVersion],
+) -> NoriskVersionsConfig {
+    let mut ids: Vec<String> = versions
+        .iter()
+        .map(|v| v.id.clone())
+        .filter(|id| is_valid_mc_version_id(id))
+        .collect();
+    ids.sort_by(|a, b| compare_mc_versions_desc(a, b));
+    ids.dedup();
     NoriskVersionsConfig {
-        profiles: vec![vapour_profile],
+        profiles: ids
+            .into_iter()
+            .map(|id| standard_profile_for_version(&id))
+            .collect(),
+    }
+}
+
+pub fn config_from_discovery_state(state: &VapourVersionDiscoveryState) -> NoriskVersionsConfig {
+    let mut ids: Vec<String> = state
+        .versions
+        .iter()
+        .map(|v| v.id.clone())
+        .filter(|id| is_valid_mc_version_id(id))
+        .collect();
+    ids.sort_by(|a, b| compare_mc_versions_desc(a, b));
+    ids.dedup();
+    NoriskVersionsConfig {
+        profiles: ids
+            .into_iter()
+            .map(|id| standard_profile_for_version(&id))
+            .collect(),
     }
 }
 
@@ -96,23 +138,59 @@ impl NoriskVersionManager {
         })
     }
 
-    /// Seeds the built-in Vapour Client 1.21.4 standard profile locally without querying NoRisk servers.
+    /// Refreshes dynamically discovered Vapour Client versions from the Cloudflare Worker and saves config.
     pub async fn fetch_and_update_config(
         &self,
         _norisk_token: &str,
         _is_experimental: bool,
     ) -> Result<()> {
-        let new_config = default_vapour_versions_config();
+        let discovery =
+            VapourClientDownloadService::refresh_discovered_versions(&HashMap::new()).await;
+        self.apply_discovery_state(&discovery).await?;
+        Ok(())
+    }
+
+    /// Replaces the in-memory & saved standard profile list from a discovery result when appropriate.
+    pub async fn apply_discovery_state(
+        &self,
+        discovery: &VapourVersionDiscoveryState,
+    ) -> Result<()> {
+        let next_config = config_from_discovery_state(discovery);
         {
             let mut config_guard = self.config.write().await;
-            *config_guard = new_config;
+            if discovery.online || config_guard.profiles.is_empty() {
+                *config_guard = next_config;
+            }
         }
         let _ = self.save_config().await;
         Ok(())
     }
 
+    /// Ensures a dynamically selected Minecraft version is registered as a standard profile.
+    pub async fn upsert_version_profile(&self, mc_version: &str) -> Result<Profile> {
+        let profile = standard_profile_for_version(mc_version);
+        {
+            let mut config_guard = self.config.write().await;
+            if let Some(existing) = config_guard
+                .profiles
+                .iter()
+                .find(|p| p.id == profile.id || p.game_version == mc_version)
+                .cloned()
+            {
+                return Ok(existing);
+            }
+            config_guard.profiles.push(profile.clone());
+            config_guard
+                .profiles
+                .sort_by(|a, b| compare_mc_versions_desc(&a.game_version, &b.game_version));
+        }
+        let _ = self.save_config().await;
+        Ok(profile)
+    }
+
     /// Loads the Norisk versions configuration from a JSON file.
     /// Returns a default empty config if the file doesn't exist or cannot be parsed.
+    #[allow(dead_code)]
     async fn load_config_internal(&self, path: &PathBuf) -> Result<NoriskVersionsConfig> {
         if !path.exists() {
             info!(
@@ -187,37 +265,89 @@ impl NoriskVersionManager {
 
 #[async_trait]
 impl PostInitializationHandler for NoriskVersionManager {
-    async fn on_state_ready(&self, _app_handle: Arc<tauri::AppHandle>) -> Result<()> {
-        trace!("NoriskVersionManager: on_state_ready called. Loading configuration...");
-        // Load initial config. If loading fails critically (e.g., IO error other than NotFound), propagate the error.
-        // If parsing fails or file not found, use default. This logic is now effectively in load_config_internal.
-        let load_path = if let Ok(state) = State::get().await {
-            let is_exp = state.config_manager.is_experimental_mode().await;
-            norisk_versions_path_for(is_exp)
-        } else {
-            self.config_path.clone()
-        };
-        let mut loaded_config = self.load_config_internal(&load_path).await.unwrap_or_else(|e| {
-            error!(
-                "NoriskVersionManager: Critical error in on_state_ready loading config (path: {:?}): {}. Using default Vapour config.",
-                load_path,
-                e
-            );
-            default_vapour_versions_config()
-        });
+    async fn on_state_ready(&self, app_handle: Arc<tauri::AppHandle>) -> Result<()> {
+        trace!("NoriskVersionManager: on_state_ready called. Loading cached discovered versions...");
+        let cached_discovery = VapourClientDownloadService::load_discovered_cache_sync();
+        set_memory_discovered_versions(cached_discovery.versions.clone());
 
-        let vapour_defaults = default_vapour_versions_config();
-        let vapour_id = vapour_defaults.profiles[0].id;
-        if !loaded_config.profiles.iter().any(|p| p.id == vapour_id) {
-            loaded_config.profiles = vapour_defaults.profiles;
+        let initial_config = config_from_discovered_versions(&cached_discovery.versions);
+        let version_count = initial_config.profiles.len();
+        {
+            let mut config_guard = self.config.write().await;
+            *config_guard = initial_config;
         }
 
-        let version_count = loaded_config.profiles.len();
-        let mut config_guard = self.config.write().await;
-        *config_guard = loaded_config;
-        drop(config_guard);
+        info!(
+            "NoriskVersionManager: {} cached standard version(s) loaded immediately (non-blocking)",
+            version_count
+        );
 
-        info!("NoriskVersionManager: {} standard version(s) ready", version_count);
+        // Query the Cloudflare Worker asynchronously so launcher startup never freezes.
+        let app_clone = app_handle.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            let Ok(state) = State::get().await else {
+                return;
+            };
+
+            let mut profile_ids = HashMap::new();
+            if let Ok(profiles) = state.profile_manager.list_profiles().await {
+                for p in profiles {
+                    if p.loader == ModLoader::Fabric
+                        && (p.source_standard_profile_id.is_some()
+                            || p.use_vapour_client == Some(true))
+                    {
+                        profile_ids.entry(p.game_version.clone()).or_insert(p.id);
+                    }
+                }
+            }
+
+            let mut discovery =
+                VapourClientDownloadService::refresh_discovered_versions(&profile_ids).await;
+
+            if let Err(e) = state
+                .norisk_version_manager
+                .apply_discovery_state(&discovery)
+                .await
+            {
+                warn!(
+                    "NoriskVersionManager: Failed to apply discovered version state: {}",
+                    e
+                );
+            }
+
+            if discovery.online {
+                if let Err(e) = state.profile_manager.sync_standard_profiles().await {
+                    warn!(
+                        "NoriskVersionManager: Failed to sync standard profiles after discovery: {}",
+                        e
+                    );
+                }
+
+                let mut refreshed_ids = HashMap::new();
+                if let Ok(profiles) = state.profile_manager.list_profiles().await {
+                    for p in profiles {
+                        if p.loader == ModLoader::Fabric
+                            && (p.source_standard_profile_id.is_some()
+                                || p.use_vapour_client == Some(true))
+                        {
+                            refreshed_ids.entry(p.game_version.clone()).or_insert(p.id);
+                        }
+                    }
+                }
+                for item in &mut discovery.versions {
+                    item.profile_id = refreshed_ids.get(&item.id).copied();
+                }
+            }
+
+            if let Err(e) = app_clone.emit("vapour_versions_updated", &discovery) {
+                trace!(
+                    "NoriskVersionManager: Could not emit vapour_versions_updated: {}",
+                    e
+                );
+            }
+        });
+
         Ok(())
     }
 }

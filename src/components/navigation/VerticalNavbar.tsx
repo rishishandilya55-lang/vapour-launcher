@@ -44,30 +44,27 @@ export function VerticalNavbar({
       <aside
         aria-label="Primary Navigation"
         className={cn(
-          "relative w-[76px] h-full flex-shrink-0 flex flex-col items-center justify-between py-3.5 z-30",
-          "bg-[#08090B]/95 border-r border-[rgba(var(--accent-rgb),0.16)]",
+          "relative w-[68px] h-full flex-shrink-0 flex flex-col items-center justify-between py-3.5 z-30",
+          "bg-[#0B0C0F]",
           className,
         )}
       >
-        <div className="flex flex-col items-center gap-3 w-full">
-          {/* Brand Emblem */}
+        {/* Floating pill rail */}
+        <div className="flex flex-col items-center gap-3">
           <button
             type="button"
             onClick={() => handleSelect("play")}
             aria-label="Vapour Client Home"
-            className="group relative w-11 h-11 rounded-lg flex items-center justify-center transition-all duration-150 hover:scale-105 active:scale-95 bg-[rgba(var(--accent-rgb),0.08)] border border-[rgba(var(--accent-rgb),0.24)] hover:border-[rgba(var(--accent-rgb),0.55)]"
+            className="group relative w-11 h-11 rounded-[14px] flex items-center justify-center transition-all duration-150 hover:scale-105 active:scale-95"
           >
             <img
               src="/vapour-logo.png"
               alt="Vapour Client"
-              className="w-7 h-7 object-contain"
+              className="w-8 h-8 object-contain"
             />
           </button>
 
-          <div className="w-8 h-px bg-[rgba(var(--accent-rgb),0.18)]" />
-
-          {/* Primary Navigation Icons */}
-          <nav className="flex flex-col items-center gap-1.5 w-full px-2">
+          <nav className="flex flex-col items-center gap-1.5 p-1.5 rounded-full bg-white/[0.035] border border-white/[0.06]">
             {items.map((item) => {
               const isSelected = active === item.id;
               return (
@@ -77,40 +74,33 @@ export function VerticalNavbar({
                   disabled={item.disabled}
                   onClick={() => !item.disabled && handleSelect(item.id)}
                   aria-current={isSelected ? "page" : undefined}
+                  aria-label={item.label}
+                  title={item.label}
                   className={cn(
-                    "group relative w-full py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 transition-all duration-150 border",
+                    "group relative w-10 h-10 rounded-full flex items-center justify-center transition-all duration-150",
                     isSelected
-                      ? "text-white border-[rgba(var(--accent-rgb),0.45)] bg-[rgba(var(--accent-rgb),0.15)]"
-                      : "text-zinc-500 border-transparent hover:text-zinc-200 hover:bg-[rgba(var(--accent-rgb),0.06)]",
+                      ? "text-white bg-white/[0.13]"
+                      : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06]",
                     item.disabled && "opacity-40 cursor-not-allowed",
                   )}
                 >
                   {isSelected && (
-                    <motion.div
-                      layoutId="vapour-mono-active-bar"
+                    <motion.span
+                      layoutId="vapour-mono-active-pill"
                       transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                      className="absolute -left-2 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--accent)] shadow-[0_0_10px_var(--accent-shadow)]"
+                      className="absolute inset-0 rounded-full bg-white/[0.12] ring-1 ring-white/20"
                     />
                   )}
-
                   <Icon
                     icon={item.icon}
                     className={cn(
-                      "w-[19px] h-[19px] transition-transform duration-150 group-hover:scale-105",
-                      isSelected ? "text-[var(--accent-light)]" : "text-current",
+                      "relative w-[19px] h-[19px] transition-transform duration-150 group-hover:scale-105",
+                      isSelected ? "text-white" : "text-current",
                     )}
                   />
-                  <span
-                    className={cn(
-                      "font-smallcaps text-[10px] leading-none tracking-wider",
-                      isSelected ? "text-white" : "text-zinc-500 group-hover:text-zinc-300",
-                    )}
-                  >
-                    {item.label}
-                  </span>
 
                   {item.badge !== undefined && item.badge > 0 && (
-                    <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-[9px] font-bold flex items-center justify-center">
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-[9px] font-bold flex items-center justify-center">
                       {item.badge > 9 ? "9+" : item.badge}
                     </span>
                   )}
@@ -120,41 +110,37 @@ export function VerticalNavbar({
           </nav>
         </div>
 
-        {/* Bottom Utility Actions */}
-        <div className="flex flex-col items-center gap-1.5 w-full px-2">
-          <div className="w-8 h-px bg-[rgba(var(--accent-rgb),0.18)] mb-0.5" />
+        {/* Bottom utility actions */}
+        <div className="flex flex-col items-center gap-1.5">
+          <div className="flex flex-col items-center gap-1.5 p-1.5 rounded-full bg-white/[0.035] border border-white/[0.06]">
+            <button
+              type="button"
+              onClick={() => onItemClick("settings")}
+              aria-label="Settings"
+              title="Settings"
+              className={cn(
+                "group relative w-10 h-10 rounded-full flex items-center justify-center transition-colors",
+                active === "settings"
+                  ? "text-white bg-white/[0.13]"
+                  : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06]",
+              )}
+            >
+              <Icon
+                icon="solar:settings-bold"
+                className="w-[18px] h-[18px] transition-transform duration-200 group-hover:rotate-45"
+              />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onItemClick("settings")}
-            aria-label="Settings"
-            className={cn(
-              "group w-full py-2 px-1 rounded-lg flex flex-col items-center justify-center gap-1 border transition-colors",
-              active === "settings"
-                ? "text-white bg-[rgba(var(--accent-rgb),0.15)] border-[rgba(var(--accent-rgb),0.45)]"
-                : "text-zinc-500 border-transparent hover:text-zinc-200 hover:bg-[rgba(var(--accent-rgb),0.06)]",
-            )}
-          >
-            <Icon
-              icon="solar:settings-bold"
-              className="w-[18px] h-[18px] transition-transform duration-200 group-hover:rotate-45"
-            />
-            <span className="font-smallcaps text-[10px] leading-none tracking-wider">
-              Settings
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsCreditsOpen(true)}
-            title="About & GPL-3.0 Credits"
-            className="w-full py-1.5 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.04] transition-colors"
-          >
-            <Icon icon="solar:info-circle-bold" className="w-4 h-4" />
-            <span className="font-smallcaps text-[9px] leading-none tracking-wide">
-              About
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setIsCreditsOpen(true)}
+              title="About & GPL-3.0 Credits"
+              aria-label="About"
+              className="w-10 h-10 rounded-full flex items-center justify-center text-zinc-600 hover:text-zinc-300 hover:bg-white/[0.06] transition-colors"
+            >
+              <Icon icon="solar:info-circle-bold" className="w-[18px] h-[18px]" />
+            </button>
+          </div>
         </div>
       </aside>
 
